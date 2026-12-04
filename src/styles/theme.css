@@ -1,0 +1,120 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   FOODOS Phase 1 — Central Design Token System
+   Modify these CSS variables centrally to re-theme the entire application.
+   ========================================================================== */
+:root {
+  /* Core required tokens */
+  --color-bg: #F5F6F4;
+  --color-surface: #FFFFFF;
+  --color-primary: #315B45;
+  --color-text: #202923;
+  --color-text-muted: #737B75;
+  --color-border: #E7EBE7;
+  --color-warning: #D9A441;
+
+  /* Extended semantic ERP tokens derived from core palette */
+  --color-surface-subtle: #FAFBF9;
+  --color-surface-hover: #EFF2EE;
+  --color-primary-hover: #264836;
+  --color-primary-soft: #EAF1EC;
+  --color-primary-border: #C4D6CA;
+  --color-border-strong: #D2D8D2;
+  --color-text-subtle: #556058;
+
+  /* Status tokens */
+  --color-success: #2C7A4B;
+  --color-success-soft: #EBF5EF;
+  --color-success-border: #C5E2D0;
+
+  --color-warning-soft: #FCF6E8;
+  --color-warning-border: #EED9A9;
+  --color-warning-text: #855E14;
+
+  --color-danger: #B84237;
+  --color-danger-soft: #FCEEED;
+  --color-danger-border: #ECC5C1;
+
+  --color-info: #2D6A8E;
+  --color-info-soft: #EDF4F8;
+  --color-info-border: #C5DCE9;
+
+  /* Elevation & shape */
+  --shadow-xs: 0 1px 2px rgba(32, 41, 35, 0.04);
+  --shadow-sm: 0 1px 3px rgba(32, 41, 35, 0.06), 0 1px 2px rgba(32, 41, 35, 0.03);
+  --shadow-md: 0 6px 18px rgba(32, 41, 35, 0.08);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Kitchen Display System (KDS) darker high-contrast surface tokens */
+[data-theme='kds'] {
+  --kds-bg: #111613;
+  --kds-surface: #18201B;
+  --kds-surface-elevated: #202A24;
+  --kds-border: #2C3931;
+  --kds-text: #F2F5F3;
+  --kds-text-muted: #9BA89F;
+  --kds-accent: #4FA374;
+  --kds-warning: #E5B34E;
+  --kds-danger: #E06358;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  #root {
+    min-height: 100%;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle enterprise scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
