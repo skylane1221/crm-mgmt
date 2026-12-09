@@ -1,3 +1,10 @@
+---
+name: pos-development
+description: >-
+  Transactional POS checkout, GST proration, idempotency, receipts, refunds, and order state rules for FOODOS.
+  Use when editing POS screens, order management drawers, tax calculators, or backend order RPCs.
+---
+
 # Skill: FOODOS POS & Transactional Order Workflows
 
 ## Purpose
@@ -7,9 +14,9 @@ Ensure POS order creation, tax calculation, idempotency, payments, and order lif
 Use when working on `src/features/pos/*`, `src/features/orders/*`, tax helpers in `src/utils/format.ts`, or backend order RPCs.
 
 ## Source Locations
-- POS UI: `src/features/pos/PosPage.tsx`, `src/features/pos/PosItemModal.tsx`
+- POS UI: `src/features/pos/PosPage.tsx`, `src/features/pos/PosItemModal.tsx`, `src/features/pos/ReceiptModal.tsx`
 - Orders UI: `src/features/orders/OrdersPage.tsx`, `src/features/orders/OrderDetailDrawer.tsx`
-- Schema: `supabase/migrations/20261205000300_orders_payments_kds.sql`
+- Schema & RPCs: `supabase/migrations/20261205000300_orders_payments_kds.sql`, `20261209000900_pos_transactional_rpcs.sql`
 
 ## Business Rules
 - Preserve separate `order_status`, `kitchen_status`, `payment_status`, and `fulfillment_status` states.

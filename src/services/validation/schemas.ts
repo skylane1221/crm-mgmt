@@ -222,3 +222,84 @@ export const recipeUpsertSchema = z
       seen.add(id);
     }
   });
+
+export const supplierItemInputSchema = z.object({
+  ingredientId: z.string().min(1, 'Ingredient is required.'),
+  contractedUnitCost: z.number().finite().min(0, 'Unit cost cannot be negative.'),
+  leadTimeDays: z.number().int().min(0).max(90).default(2),
+  supplierSku: z.string().trim().max(40).optional(),
+});
+
+export const supplierUpsertSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().trim().min(2, 'Supplier name is required.').max(120),
+  contactName: z.string().trim().max(80).optional(),
+  phone: z.string().trim().max(30).optional(),
+  email: z
+    .string()
+    .trim()
+    .refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
+      message: 'Enter a valid contact email.',
+    })
+    .optional(),
+  gstin: z.string().trim().max(20).optional(),
+  status: z.enum(['active', 'inactive']).default('active'),
+  items: z.array(supplierItemInputSchema).default([]),
+});
+
+export const purchaseOrderCreateSchema = z.object({
+  branchId: z.string().min(1, 'Receiving outlet is required.'),
+  supplierId: z.string().min(1, 'Supplier selection is required.'),
+  expectedDate: z.string().trim().max(20).optional(),
+  taxAmount: z.number().finite().min(0).default(0),
+  items: z
+    .array(
+      z.object({
+        ingredientId: z.string().min(1),
+        orderedQty: z.number().finite().positive('Ordered quantity must be positive.'),
+        unitCost: z.number().finite().min(0, 'Unit cost cannot be negative.'),
+      }),
+    )
+    .min(1, 'Add at least one line item to the purchase order.'),
+});
+
+export const grnReceiveSchema = z.object({
+  purchaseOrderId: z.string().min(1),
+  supplierInvoiceRef: z.string().trim().max(60).optional(),
+  notes: z.string().trim().max(240).optional(),
+  receipts: z
+    .array(
+      z.object({
+        poItemId: z.string().min(1),
+        receivedQty: z.number().finite().min(0),
+      }),
+    )
+    .refine((arr) => arr.some((r) => r.receivedQty > 0), {
+      message: 'Enter at least one positive received quantity.',
+    }),
+});
+
+export const customerUpsertSchema = z.object({
+  id: z.string().optional(),
+  fullName: z.string().trim().min(2, 'Customer name is required.').max(100),
+  phone: z.string().trim().max(30).optional(),
+  email: z
+    .string()
+    .trim()
+    .refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
+      message: 'Enter a valid email address.',
+    })
+    .optional(),
+  segment: z.enum(['vip', 'regular', 'new', 'at_risk']).default('regular'),
+  marketingOptIn: z.boolean().default(false),
+  notes: z.string().trim().max(300).optional(),
+});
+
+export const loyaltyAdjustSchema = z.object({
+  customerId: z.string().min(1),
+  pointsDelta: z
+    .number()
+    .int('Points adjustment must be a whole number.')
+    .refine((v) => v !== 0, { message: 'Points delta cannot be zero.' }),
+  reason: z.string().trim().min(2, 'Reason is required.').max(160),
+});

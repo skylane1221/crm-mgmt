@@ -284,7 +284,9 @@ export function TopBar({
                     Operational Alerts
                   </div>
                   <div className="text-[11px] text-[var(--color-text-muted)]">
-                    Live demo state alerts
+                    {authMode === 'supabase'
+                      ? 'Synced workspace & digest alerts'
+                      : 'Live & scheduled demo alerts'}
                   </div>
                 </div>
                 {notifications.length > 0 && (
@@ -305,7 +307,7 @@ export function TopBar({
                   </div>
                 ) : (
                   notifications.map((n) => {
-                    const isRead = readSet.has(n.id);
+                    const isRead = Boolean(n.isRead) || readSet.has(n.id);
                     return (
                       <Link
                         key={n.id}

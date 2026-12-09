@@ -15,6 +15,7 @@ import {
 import { useFoodos } from '../../state/FoodosContext';
 import { useAuthorization } from '../../state/AuthorizationContext';
 import type { Ingredient, StockMovementType } from '../../types/domain';
+import { exportCsvRows } from '../../utils/csv';
 import {
   formatINR,
   formatQuantity,
@@ -29,12 +30,6 @@ import { StockStatusBadge } from '../../components/ui/Badge';
 import { AddIngredientModal } from './AddIngredientModal';
 import { AdjustStockModal } from './AdjustStockModal';
 import { StockMovementBadge } from './StockMovementBadge';
-
-function escapeCsvCell(value: string | number): string {
-  const raw = String(value);
-  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
 
 export function StockOverviewPage() {
   const {
@@ -151,26 +146,23 @@ export function StockOverviewPage() {
       const br = branchNameMap.get(ing.branchId) ?? ing.branchId;
       const val = Math.round(ing.quantity * ing.unitCost * 100) / 100;
       return [
-        escapeCsvCell(ing.sku),
-        escapeCsvCell(ing.name),
-        escapeCsvCell(ing.category),
-        escapeCsvCell(br),
+        ing.sku,
+        ing.name,
+        ing.category,
+        br,
         ing.quantity,
-        escapeCsvCell(ing.unit),
+        ing.unit,
         ing.reorderThreshold,
         ing.unitCost,
         val,
-        escapeCsvCell(getIngredientStatus(ing)),
-      ].join(',');
+        getIngredientStatus(ing),
+      ];
     });
-    const csv = [header.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `foodos-inventory-valuation-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    exportCsvRows(
+      `foodos-inventory-valuation-${new Date().toISOString().slice(0, 10)}.csv`,
+      header,
+      rows,
+    );
   };
 
   return (

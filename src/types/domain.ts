@@ -267,7 +267,7 @@ export interface ActivityEvent {
   businessId: string;
   branchId: string;
   timestamp: string;
-  category: 'order' | 'kitchen' | 'menu' | 'inventory';
+  category: 'order' | 'kitchen' | 'menu' | 'inventory' | 'billing';
   title: string;
   detail: string;
   actor: string;
@@ -307,4 +307,265 @@ export interface NotificationItem {
   severity: 'warning' | 'danger' | 'info';
   timestamp: string;
   linkTo: string;
+  isRead?: boolean;
+  source?: 'realtime_alert' | 'persistent_digest';
+}
+
+export type SupplierStatus = 'active' | 'inactive';
+
+export interface SupplierItemMapping {
+  ingredientId: string;
+  ingredientName: string;
+  ingredientSku: string;
+  unit: StockUnit;
+  contractedUnitCost: number;
+  leadTimeDays: number;
+  supplierSku?: string;
+}
+
+export interface Supplier {
+  id: string;
+  businessId: string;
+  name: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+  gstin?: string;
+  status: SupplierStatus;
+  items: SupplierItemMapping[];
+  updatedAt: string;
+}
+
+export type PurchaseOrderStatus =
+  | 'draft'
+  | 'submitted'
+  | 'partially_received'
+  | 'received'
+  | 'cancelled';
+
+export interface PurchaseOrderItem {
+  id: string;
+  ingredientId: string;
+  ingredientName: string;
+  ingredientSku: string;
+  unit: StockUnit;
+  orderedQty: number;
+  receivedQty: number;
+  unitCost: number;
+  lineTotal: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  businessId: string;
+  branchId: string;
+  supplierId: string;
+  supplierName: string;
+  poNumber: string;
+  status: PurchaseOrderStatus;
+  expectedDate?: string;
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  items: PurchaseOrderItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GoodsReceivedNote {
+  id: string;
+  businessId: string;
+  branchId: string;
+  purchaseOrderId: string;
+  poNumber: string;
+  supplierName: string;
+  grnNumber: string;
+  supplierInvoiceRef?: string;
+  notes?: string;
+  receivedBy: string;
+  receivedAt: string;
+}
+
+export type CustomerSegment = 'vip' | 'regular' | 'new' | 'at_risk';
+
+export type LoyaltyTier = 'bronze' | 'silver' | 'gold';
+
+export interface LoyaltyTransaction {
+  id: string;
+  pointsDelta: number;
+  reason: string;
+  orderId?: string;
+  timestamp: string;
+}
+
+export interface CustomerVisit {
+  id: string;
+  branchId: string;
+  orderId?: string;
+  spendAmount: number;
+  visitedAt: string;
+}
+
+export interface Customer {
+  id: string;
+  businessId: string;
+  fullName: string;
+  phone?: string;
+  email?: string;
+  segment: CustomerSegment;
+  marketingOptIn: boolean;
+  consentUpdatedAt?: string;
+  notes?: string;
+  pointsBalance: number;
+  loyaltyTier: LoyaltyTier;
+  visitsCount: number;
+  lifetimeSpend: number;
+  visits?: CustomerVisit[];
+  loyaltyHistory?: LoyaltyTransaction[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AnalyticsReportSummary {
+  grossSales: number;
+  netSales: number;
+  taxes: number;
+  discounts: number;
+  refunds: number;
+  totalOrders: number;
+  cancelledOrders: number;
+  avgOrderValue: number;
+  cogsEstimate: number;
+  grossProfit: number;
+  foodCostPct: number;
+  inventoryValuation: number;
+  stockWastageValue: number;
+}
+
+export interface BranchPerformanceRow {
+  branchId: string;
+  branchName: string;
+  branchCode: string;
+  ordersCount: number;
+  grossSales: number;
+  netSales: number;
+}
+
+export interface ChannelPerformanceRow {
+  orderType: OrderType;
+  ordersCount: number;
+  grossSales: number;
+  sharePct: number;
+}
+
+export interface ProductPerformanceRow {
+  productId: string;
+  productName: string;
+  sku: string;
+  categoryName: string;
+  unitsSold: number;
+  revenue: number;
+  cogs: number;
+  grossProfit: number;
+  foodCostPct: number;
+}
+
+export interface CategoryPerformanceRow {
+  categoryName: string;
+  unitsSold: number;
+  revenue: number;
+  sharePct: number;
+}
+
+export interface DailyTrendRow {
+  date: string;
+  grossSales: number;
+  netSales: number;
+  ordersCount: number;
+}
+
+export interface BusinessAnalyticsReport {
+  source: 'supabase_rpc' | 'demo_computed';
+  rangeLabel: string;
+  startIso: string;
+  endIso: string;
+  summary: AnalyticsReportSummary;
+  byBranch: BranchPerformanceRow[];
+  byChannel: ChannelPerformanceRow[];
+  byProduct: ProductPerformanceRow[];
+  byCategory: CategoryPerformanceRow[];
+  dailyTrend: DailyTrendRow[];
+}
+
+export type WebhookProvider = 'razorpay' | 'stripe' | 'swiggy' | 'zomato' | 'lago';
+
+export type WebhookEventStatus = 'received' | 'processed' | 'retrying' | 'failed';
+
+export interface WebhookEventRecord {
+  id: string;
+  provider: WebhookProvider;
+  externalEventId: string;
+  eventType: string;
+  businessId: string;
+  signatureValid: boolean;
+  status: WebhookEventStatus;
+  attempts: number;
+  correlationId?: string;
+  errorMessage?: string;
+  receivedAt: string;
+  processedAt?: string;
+  nextRetryAt?: string;
+}
+
+export type ScheduledJobKey =
+  | 'daily_sales_summary'
+  | 'low_stock_digest'
+  | 'payment_reconciliation'
+  | 'webhook_retry_sweep';
+
+export interface ScheduledJobRun {
+  id: string;
+  businessId: string;
+  jobKey: ScheduledJobKey;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  triggerType: 'scheduled' | 'manual';
+  summary: Record<string, string | number>;
+  errorMessage?: string;
+  startedAt: string;
+  completedAt?: string;
+}
+
+export type FeatureFlagKey =
+  | 'ai_assistant'
+  | 'advanced_analytics'
+  | 'loyalty_program'
+  | 'multi_branch_reporting'
+  | 'custom_dashboards';
+
+export interface FeatureFlagRecord {
+  key: FeatureFlagKey;
+  label: string;
+  description: string;
+  businessId: string;
+  enabled: boolean;
+  updatedAt: string;
+}
+
+export type HealthCheckStatus = 'healthy' | 'degraded' | 'offline' | 'demo_mode';
+
+export interface SystemHealthCheckItem {
+  id: string;
+  label: string;
+  status: HealthCheckStatus;
+  detail: string;
+  latencyMs?: number;
+}
+
+export interface SystemHealthReport {
+  overallStatus: 'healthy' | 'degraded' | 'demo_mode';
+  checkedAt: string;
+  unreadNotifications: number;
+  failedWebhooks: number;
+  processedWebhooks: number;
+  checks: SystemHealthCheckItem[];
 }

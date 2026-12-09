@@ -16,18 +16,38 @@ import {
   type RealtimeConnectionState,
   type RealtimeSubscriptionHandle,
 } from '../services/realtime/kdsRealtimeService';
+import { DEFAULT_DASHBOARD_LAYOUT_AST } from '../services/dashboards/dashboardLayoutService';
+import {
+  evaluateBusinessEntitlement,
+  SAAS_ENTITLEMENT_MATRIX,
+  SAAS_PLAN_CATALOG,
+} from '../services/billing/entitlementService';
 import type {
+  CustomerUpsertInput,
+  DashboardLayoutSaveInput,
+  DemoWebhookVerifyInput,
+  GrnReceiveInput,
   IngredientCreateInput,
+  LoyaltyAdjustInput,
   OrderCreateInput,
   ProductUpsertInput,
+  PurchaseOrderCreateInput,
   RecipeUpsertInput,
+  SubscriptionPlanChangeInput,
+  SupplierUpsertInput,
+  WalletTopUpInput,
 } from '../services/repositories/interfaces/IWorkspaceRepositories';
 import type { ServiceResult } from '../services/repositories/interfaces/types';
 import type {
   ActivityEvent,
   Branch,
   Business,
+  BusinessAnalyticsReport,
+  Customer,
   DateFilterState,
+  FeatureFlagKey,
+  FeatureFlagRecord,
+  GoodsReceivedNote,
   Ingredient,
   KitchenStatus,
   NotificationItem,
@@ -35,12 +55,30 @@ import type {
   PaymentMethod,
   PaymentStatus,
   Product,
+  PurchaseOrder,
   Recipe,
+  ScheduledJobRun,
   StockAdjustment,
   StockAdjustmentType,
   StockMovement,
   StockMovementType,
+  Supplier,
+  WebhookEventRecord,
+  WebhookProvider,
 } from '../types/domain';
+import type {
+  DashboardLayoutScope,
+  SavedDashboardLayout,
+} from '../types/dashboard';
+import type {
+  BusinessBillingSummary,
+  BusinessSubscription,
+  CreditWallet,
+  CreditWalletTransaction,
+  EntitlementEvaluation,
+  EntitlementKey,
+  SaasInvoice,
+} from '../types/billing';
 import { formatQuantity, getIngredientStatus } from '../utils/format';
 import { useAuth } from './AuthContext';
 import { useAuthorization } from './AuthorizationContext';
@@ -89,6 +127,23 @@ interface FoodosContextValue {
   scopedStockMovements: StockMovement[];
   recipes: Recipe[];
   businessRecipes: Recipe[];
+  suppliers: Supplier[];
+  businessSuppliers: Supplier[];
+  purchaseOrders: PurchaseOrder[];
+  scopedPurchaseOrders: PurchaseOrder[];
+  grns: GoodsReceivedNote[];
+  scopedGrns: GoodsReceivedNote[];
+  customers: Customer[];
+  businessCustomers: Customer[];
+  businessFeatureFlags: FeatureFlagRecord[];
+  isFeatureEnabled: (flagKey: FeatureFlagKey) => boolean;
+  billingSummary: BusinessBillingSummary | null;
+  evaluateEntitlement: (featureKey: EntitlementKey) => EntitlementEvaluation;
+  checkEntitlementServer: (
+    featureKey: EntitlementKey,
+  ) => Promise<ServiceResult<EntitlementEvaluation>>;
+  dashboardLayouts: SavedDashboardLayout[];
+  activeDashboardLayout: SavedDashboardLayout;
   orders: Order[];
   scopedOrders: Order[];
   activities: ActivityEvent[];
@@ -146,6 +201,68 @@ interface FoodosContextValue {
     orderId: string,
     status: PaymentStatus,
   ) => Promise<ServiceResult<Order>>;
+  upsertSupplier: (input: SupplierUpsertInput) => Promise<ServiceResult<Supplier>>;
+  createPurchaseOrder: (
+    input: PurchaseOrderCreateInput,
+  ) => Promise<ServiceResult<PurchaseOrder>>;
+  receivePurchaseOrderGrn: (
+    input: GrnReceiveInput,
+  ) => Promise<ServiceResult<GoodsReceivedNote>>;
+  cancelPurchaseOrder: (
+    purchaseOrderId: string,
+  ) => Promise<ServiceResult<PurchaseOrder>>;
+  upsertCustomer: (input: CustomerUpsertInput) => Promise<ServiceResult<Customer>>;
+  adjustCustomerLoyalty: (
+    input: LoyaltyAdjustInput,
+  ) => Promise<ServiceResult<Customer>>;
+  anonymizeCustomer: (
+    customerId: string,
+    reason?: string,
+  ) => Promise<ServiceResult<{ id: string }>>;
+  fetchAnalyticsReport: () => Promise<ServiceResult<BusinessAnalyticsReport>>;
+  listWebhookEvents: (
+    provider?: WebhookProvider | 'all',
+  ) => Promise<ServiceResult<WebhookEventRecord[]>>;
+  simulateWebhookDelivery: (
+    input: DemoWebhookVerifyInput,
+  ) => Promise<ServiceResult<WebhookEventRecord>>;
+  retryWebhookEvent: (
+    eventId: string,
+  ) => Promise<ServiceResult<WebhookEventRecord>>;
+  listJobRuns: () => Promise<ServiceResult<ScheduledJobRun[]>>;
+  runOperationalDigest: (
+    triggerType?: 'manual' | 'scheduled',
+  ) => Promise<ServiceResult<ScheduledJobRun>>;
+  setFeatureFlag: (
+    flagKey: FeatureFlagKey,
+    enabled: boolean,
+  ) => Promise<ServiceResult<FeatureFlagRecord>>;
+  getBackendHealthSummary: () => Promise<
+    ServiceResult<{
+      databaseHealthy: boolean;
+      latencyMs: number;
+      unreadNotifications: number;
+    }>
+  >;
+  saveDashboardLayout: (
+    input: DashboardLayoutSaveInput,
+  ) => Promise<ServiceResult<SavedDashboardLayout>>;
+  resetDashboardLayout: (
+    scope: DashboardLayoutScope,
+  ) => Promise<ServiceResult<{ reset: boolean }>>;
+  changeSubscriptionPlan: (input: SubscriptionPlanChangeInput) => Promise<
+    ServiceResult<{
+      subscription: BusinessSubscription;
+      invoice: SaasInvoice;
+      wallet: CreditWallet | null;
+    }>
+  >;
+  topUpBillingWallet: (input: WalletTopUpInput) => Promise<
+    ServiceResult<{
+      wallet: CreditWallet;
+      transaction: CreditWalletTransaction;
+    }>
+  >;
   markAllNotificationsRead: () => void;
   resetDemoData: () => void;
 }
@@ -175,6 +292,8 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
   const {
     businesses: authorizedBusinesses,
     branches: authorizedAllBranches,
+    demoMembers,
+    businessMemberships,
     getAuthorizedBranchesForBusiness,
   } = useAuthorization();
 
@@ -214,6 +333,58 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
   const [recipes, setRecipes] = useState<Recipe[]>(
     () => initialDemoSnap?.recipes ?? [],
   );
+  const [suppliers, setSuppliers] = useState<Supplier[]>(
+    () => initialDemoSnap?.suppliers ?? [],
+  );
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(
+    () => initialDemoSnap?.purchaseOrders ?? [],
+  );
+  const [grns, setGrns] = useState<GoodsReceivedNote[]>(
+    () => initialDemoSnap?.grns ?? [],
+  );
+  const [customers, setCustomers] = useState<Customer[]>(
+    () => initialDemoSnap?.customers ?? [],
+  );
+  const [featureFlags, setFeatureFlags] = useState<FeatureFlagRecord[]>(
+    () => initialDemoSnap?.featureFlags ?? [],
+  );
+  const [persistentNotifications, setPersistentNotifications] = useState<
+    NotificationItem[]
+  >(() => initialDemoSnap?.persistentNotifications ?? []);
+  const [dashboardLayouts, setDashboardLayouts] = useState<
+    SavedDashboardLayout[]
+  >(() => initialDemoSnap?.dashboardLayouts ?? []);
+  const [billingSummary, setBillingSummary] =
+    useState<BusinessBillingSummary | null>(() => {
+      if (!initialDemoSnap) return null;
+      const bizId = initialDemoSnap.selectedBusinessId;
+      const sub =
+        initialDemoSnap.subscriptions?.find((s) => s.businessId === bizId) ??
+        null;
+      if (!sub) return null;
+      const wallet =
+        initialDemoSnap.creditWallets?.find((w) => w.businessId === bizId) ??
+        null;
+      const walletTransactions = (
+        initialDemoSnap.walletTransactions ?? []
+      ).filter((tx) => tx.businessId === bizId);
+      const invoices = (initialDemoSnap.saasInvoices ?? []).filter(
+        (inv) => inv.businessId === bizId,
+      );
+      return {
+        plans: SAAS_PLAN_CATALOG,
+        entitlements: SAAS_ENTITLEMENT_MATRIX,
+        subscription: sub,
+        usage: {
+          activeBranches: sub.billableBranches,
+          allocatedSeats: sub.billableSeats,
+        },
+        wallet,
+        walletTransactions,
+        invoices,
+        canManageBilling: true,
+      };
+    });
   const [orders, setOrders] = useState<Order[]>(
     () => initialDemoSnap?.orders ?? [],
   );
@@ -311,20 +482,79 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
     [businessBranches, selectedBranch],
   );
 
+  const totalBusinessBranchCount = useMemo(
+    () =>
+      Math.max(
+        1,
+        allBranches.filter((b) => b.businessId === selectedBusiness.id).length,
+      ),
+    [allBranches, selectedBusiness.id],
+  );
+
+  const totalBusinessSeatCount = useMemo(() => {
+    if (authMode === 'demo') {
+      return Math.max(
+        1,
+        demoMembers.filter((m) => m.status !== 'suspended').length,
+      );
+    }
+    const count = businessMemberships.filter(
+      (m) => m.businessId === selectedBusiness.id && m.status !== 'suspended',
+    ).length;
+    return Math.max(1, count);
+  }, [authMode, businessMemberships, demoMembers, selectedBusiness.id]);
+
   const scopeKey = `${authMode}:${selectedBusiness.id}:${activeBranchIds.join(',')}`;
 
   const fetchScopeData = useCallback(
     async (bizId: string, branchIds: string[]) => {
-      const [prodRes, ingRes, adjRes, movRes, recRes, ordRes, actRes] =
-        await Promise.all([
-          repos.menu.listProducts(bizId, { pageSize: 200 }),
-          repos.inventory.listIngredients(bizId, branchIds, { pageSize: 200 }),
-          repos.inventory.listAdjustments(bizId, branchIds, 50),
-          repos.inventory.listMovements(bizId, branchIds, { pageSize: 100 }),
-          repos.inventory.listRecipes(bizId),
-          repos.orders.listOrders(bizId, branchIds, { pageSize: 100 }),
-          repos.activities.listActivities(bizId, branchIds, 30),
-        ]);
+      const currentUid = profile?.id ?? 'demo-user-owner';
+      const bizBranchCount = Math.max(
+        1,
+        allBranches.filter((b) => b.businessId === bizId).length,
+      );
+      const bizSeatCount =
+        authMode === 'demo'
+          ? Math.max(1, demoMembers.filter((m) => m.status !== 'suspended').length)
+          : Math.max(
+              1,
+              businessMemberships.filter(
+                (m) => m.businessId === bizId && m.status !== 'suspended',
+              ).length,
+            );
+      const [
+        prodRes,
+        ingRes,
+        adjRes,
+        movRes,
+        recRes,
+        supRes,
+        poRes,
+        grnRes,
+        custRes,
+        flagRes,
+        notifRes,
+        dashRes,
+        billRes,
+        ordRes,
+        actRes,
+      ] = await Promise.all([
+        repos.menu.listProducts(bizId, { pageSize: 200 }),
+        repos.inventory.listIngredients(bizId, branchIds, { pageSize: 200 }),
+        repos.inventory.listAdjustments(bizId, branchIds, 50),
+        repos.inventory.listMovements(bizId, branchIds, { pageSize: 100 }),
+        repos.inventory.listRecipes(bizId),
+        repos.procurement.listSuppliers(bizId),
+        repos.procurement.listPurchaseOrders(bizId, branchIds),
+        repos.procurement.listGrns(bizId, branchIds),
+        repos.crm.listCustomers(bizId),
+        repos.ops.listFeatureFlags(bizId),
+        repos.ops.listPersistentNotifications(bizId, branchIds),
+        repos.dashboards.listLayouts(bizId, currentUid),
+        repos.billing.getBillingSummary(bizId, bizBranchCount, bizSeatCount),
+        repos.orders.listOrders(bizId, branchIds, { pageSize: 100 }),
+        repos.activities.listActivities(bizId, branchIds, 30),
+      ]);
 
       const firstErr =
         prodRes.error ||
@@ -332,6 +562,10 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
         adjRes.error ||
         movRes.error ||
         recRes.error ||
+        supRes.error ||
+        poRes.error ||
+        grnRes.error ||
+        custRes.error ||
         ordRes.error ||
         actRes.error;
 
@@ -347,12 +581,22 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
       setStockAdjustments(adjRes.data ?? []);
       setStockMovements(movRes.data?.items ?? []);
       setRecipes(recRes.data ?? []);
+      setSuppliers(supRes.data ?? []);
+      setPurchaseOrders(poRes.data ?? []);
+      setGrns(grnRes.data ?? []);
+      setCustomers(custRes.data ?? []);
+      setFeatureFlags(flagRes.data ?? []);
+      setPersistentNotifications(notifRes.data ?? []);
+      setDashboardLayouts(dashRes.data ?? []);
+      if (billRes.data) {
+        setBillingSummary(billRes.data);
+      }
       setOrders(ordRes.data?.items ?? []);
       setActivities(actRes.data ?? []);
       setLastRealtimeSyncAt(new Date().toISOString());
       return { error: null };
     },
-    [authMode, repos],
+    [allBranches, authMode, businessMemberships, demoMembers, profile?.id, repos],
   );
 
   // Synchronize repository state when business, branch scope, or auth status changes
@@ -529,6 +773,30 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
     [recipes, selectedBusiness.id],
   );
 
+  const businessSuppliers = useMemo(
+    () => suppliers.filter((s) => s.businessId === selectedBusiness.id),
+    [selectedBusiness.id, suppliers],
+  );
+
+  const scopedPurchaseOrders = useMemo(() => {
+    const branchSet = new Set(activeBranchIds);
+    return purchaseOrders.filter(
+      (po) => po.businessId === selectedBusiness.id && branchSet.has(po.branchId),
+    );
+  }, [activeBranchIds, purchaseOrders, selectedBusiness.id]);
+
+  const scopedGrns = useMemo(() => {
+    const branchSet = new Set(activeBranchIds);
+    return grns.filter(
+      (g) => g.businessId === selectedBusiness.id && branchSet.has(g.branchId),
+    );
+  }, [activeBranchIds, grns, selectedBusiness.id]);
+
+  const businessCustomers = useMemo(
+    () => customers.filter((c) => c.businessId === selectedBusiness.id),
+    [customers, selectedBusiness.id],
+  );
+
   const scopedOrders = useMemo(() => {
     const branchSet = new Set(activeBranchIds);
     return orders
@@ -594,10 +862,107 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
     return list.slice(0, 10);
   }, [scopedIngredients, scopedOrders]);
 
+  const mergedNotifications = useMemo<NotificationItem[]>(() => {
+    const merged = [...persistentNotifications, ...notifications];
+    return merged.slice(0, 15);
+  }, [notifications, persistentNotifications]);
+
   const unreadNotificationCount = useMemo(() => {
     const readSet = new Set(prefs.readNotificationIds);
-    return notifications.filter((n) => !readSet.has(n.id)).length;
-  }, [notifications, prefs.readNotificationIds]);
+    return mergedNotifications.filter((n) => !n.isRead && !readSet.has(n.id))
+      .length;
+  }, [mergedNotifications, prefs.readNotificationIds]);
+
+  const businessFeatureFlags = useMemo(
+    () => featureFlags.filter((f) => f.businessId === selectedBusiness.id),
+    [featureFlags, selectedBusiness.id],
+  );
+
+  const isFeatureEnabled = useCallback(
+    (flagKey: FeatureFlagKey) =>
+      businessFeatureFlags.some((f) => f.key === flagKey && f.enabled),
+    [businessFeatureFlags],
+  );
+
+  const evaluateEntitlement = useCallback(
+    (featureKey: EntitlementKey): EntitlementEvaluation => {
+      const sub: BusinessSubscription = billingSummary?.subscription ?? {
+        id: 'fallback-sub',
+        businessId: selectedBusiness.id,
+        planCode: 'starter',
+        planName: 'Starter',
+        status: 'trialing',
+        billingCycle: 'monthly',
+        billableBranches: totalBusinessBranchCount,
+        billableSeats: totalBusinessSeatCount,
+        externalProvider: 'manual_sandbox',
+        currentPeriodStart: '2026-12-01T00:00:00.000Z',
+        currentPeriodEnd: '2026-12-15T00:00:00.000Z',
+        cancelAtPeriodEnd: false,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      };
+      return evaluateBusinessEntitlement({
+        subscription: sub,
+        plans: billingSummary?.plans ?? SAAS_PLAN_CATALOG,
+        entitlements: billingSummary?.entitlements ?? SAAS_ENTITLEMENT_MATRIX,
+        featureKey,
+        activeBranches:
+          billingSummary?.usage.activeBranches ?? totalBusinessBranchCount,
+        allocatedSeats:
+          billingSummary?.usage.allocatedSeats ?? totalBusinessSeatCount,
+      });
+    },
+    [
+      billingSummary,
+      selectedBusiness.id,
+      totalBusinessBranchCount,
+      totalBusinessSeatCount,
+    ],
+  );
+
+  const checkEntitlementServer = useCallback(
+    (featureKey: EntitlementKey) =>
+      repos.billing.checkEntitlement(
+        selectedBusiness.id,
+        featureKey,
+        totalBusinessBranchCount,
+        totalBusinessSeatCount,
+      ),
+    [
+      repos,
+      selectedBusiness.id,
+      totalBusinessBranchCount,
+      totalBusinessSeatCount,
+    ],
+  );
+
+  const activeUserId = profile?.id ?? 'demo-user-owner';
+
+  const scopedDashboardLayouts = useMemo(
+    () =>
+      dashboardLayouts.filter(
+        (l) =>
+          l.businessId === selectedBusiness.id &&
+          (l.scope === 'business' || l.userId === activeUserId),
+      ),
+    [activeUserId, dashboardLayouts, selectedBusiness.id],
+  );
+
+  const activeDashboardLayout = useMemo<SavedDashboardLayout>(() => {
+    const personal = scopedDashboardLayouts.find((l) => l.scope === 'user');
+    if (personal) return personal;
+    const shared = scopedDashboardLayouts.find((l) => l.scope === 'business');
+    if (shared) return shared;
+    return {
+      id: 'default',
+      businessId: selectedBusiness.id,
+      scope: 'business',
+      name: 'Executive Custom Workspace',
+      schemaVersion: 1,
+      layout: DEFAULT_DASHBOARD_LAYOUT_AST,
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+  }, [scopedDashboardLayouts, selectedBusiness.id]);
 
   const setSelectedBusinessId = useCallback(
     (businessId: string) => {
@@ -919,17 +1284,306 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
     [refreshWorkspace, repos],
   );
 
+  const upsertSupplier = useCallback(
+    async (input: SupplierUpsertInput) => {
+      setMutationError(null);
+      const res = await repos.procurement.upsertSupplier(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        input,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const createPurchaseOrder = useCallback(
+    async (input: PurchaseOrderCreateInput) => {
+      setMutationError(null);
+      const res = await repos.procurement.createPurchaseOrder(
+        selectedBusiness.id,
+        actorName,
+        input,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const receivePurchaseOrderGrn = useCallback(
+    async (input: GrnReceiveInput) => {
+      setMutationError(null);
+      const res = await repos.procurement.receiveGrn(
+        selectedBusiness.id,
+        actorName,
+        input,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const cancelPurchaseOrder = useCallback(
+    async (purchaseOrderId: string) => {
+      setMutationError(null);
+      const res = await repos.procurement.cancelPurchaseOrder(
+        selectedBusiness.id,
+        actorName,
+        purchaseOrderId,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const upsertCustomer = useCallback(
+    async (input: CustomerUpsertInput) => {
+      setMutationError(null);
+      const res = await repos.crm.upsertCustomer(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        input,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const adjustCustomerLoyalty = useCallback(
+    async (input: LoyaltyAdjustInput) => {
+      setMutationError(null);
+      const res = await repos.crm.adjustLoyaltyPoints(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        input,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const anonymizeCustomer = useCallback(
+    async (customerId: string, reason?: string) => {
+      setMutationError(null);
+      const res = await repos.crm.anonymizeCustomer(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        customerId,
+        reason,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const fetchAnalyticsReport = useCallback(() => {
+    return repos.analytics.getAnalyticsReport({
+      businessId: selectedBusiness.id,
+      branchIds: activeBranchIds,
+      branches: businessBranches,
+      dateFilter: prefs.dateFilter,
+    });
+  }, [
+    activeBranchIds,
+    businessBranches,
+    prefs.dateFilter,
+    repos,
+    selectedBusiness.id,
+  ]);
+
+  const listWebhookEvents = useCallback(
+    (provider: WebhookProvider | 'all' = 'all') =>
+      repos.ops.listWebhookEvents(selectedBusiness.id, provider),
+    [repos, selectedBusiness.id],
+  );
+
+  const simulateWebhookDelivery = useCallback(
+    async (input: DemoWebhookVerifyInput) => {
+      const res = await repos.ops.verifyAndRecordWebhook(
+        selectedBusiness.id,
+        actorName,
+        input,
+      );
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const retryWebhookEvent = useCallback(
+    async (eventId: string) => {
+      const res = await repos.ops.retryWebhookEvent(
+        selectedBusiness.id,
+        actorName,
+        eventId,
+      );
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const listJobRuns = useCallback(
+    () => repos.ops.listJobRuns(selectedBusiness.id),
+    [repos, selectedBusiness.id],
+  );
+
+  const runOperationalDigest = useCallback(
+    async (triggerType: 'manual' | 'scheduled' = 'manual') => {
+      const res = await repos.ops.runOperationalDigest(
+        selectedBusiness.id,
+        actorName,
+        triggerType,
+      );
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const setFeatureFlag = useCallback(
+    async (flagKey: FeatureFlagKey, enabled: boolean) => {
+      const res = await repos.ops.setFeatureFlag(
+        selectedBusiness.id,
+        actorName,
+        flagKey,
+        enabled,
+      );
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const getBackendHealthSummary = useCallback(
+    () => repos.ops.getBackendHealthStatus(selectedBusiness.id),
+    [repos, selectedBusiness.id],
+  );
+
+  const saveDashboardLayout = useCallback(
+    async (input: DashboardLayoutSaveInput) => {
+      const res = await repos.dashboards.saveLayout(
+        selectedBusiness.id,
+        activeUserId,
+        actorName,
+        input,
+      );
+      await refreshWorkspace();
+      return res;
+    },
+    [activeUserId, actorName, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const resetDashboardLayout = useCallback(
+    async (scope: DashboardLayoutScope) => {
+      const res = await repos.dashboards.resetLayout(
+        selectedBusiness.id,
+        activeUserId,
+        scope,
+      );
+      await refreshWorkspace();
+      return res;
+    },
+    [activeUserId, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const changeSubscriptionPlan = useCallback(
+    async (input: SubscriptionPlanChangeInput) => {
+      const res = await repos.billing.changePlan(
+        selectedBusiness.id,
+        actorName,
+        totalBusinessBranchCount,
+        totalBusinessSeatCount,
+        input,
+      );
+      await refreshWorkspace();
+      return res;
+    },
+    [
+      actorName,
+      refreshWorkspace,
+      repos,
+      selectedBusiness.id,
+      totalBusinessBranchCount,
+      totalBusinessSeatCount,
+    ],
+  );
+
+  const topUpBillingWallet = useCallback(
+    async (input: WalletTopUpInput) => {
+      const res = await repos.billing.topUpWallet(
+        selectedBusiness.id,
+        actorName,
+        input,
+      );
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
   const markAllNotificationsRead = useCallback(() => {
+    const persistentIds = persistentNotifications
+      .filter((n) => !n.isRead)
+      .map((n) => n.id);
+    if (persistentIds.length > 0) {
+      void repos.ops
+        .markPersistentNotificationsRead(selectedBusiness.id, persistentIds)
+        .then(() => {
+          setPersistentNotifications((prev) =>
+            prev.map((n) => ({ ...n, isRead: true })),
+          );
+        });
+    }
     setPrefs((prev) => ({
       ...prev,
       readNotificationIds: Array.from(
         new Set([
           ...prev.readNotificationIds,
-          ...notifications.map((n) => n.id),
+          ...mergedNotifications.map((n) => n.id),
         ]),
       ),
     }));
-  }, [notifications]);
+  }, [mergedNotifications, persistentNotifications, repos, selectedBusiness.id]);
 
   const resetDemoData = useCallback(() => {
     if (authMode !== 'demo') return;
@@ -946,6 +1600,38 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
     setStockAdjustments(fresh.stockAdjustments);
     setStockMovements(fresh.stockMovements);
     setRecipes(fresh.recipes);
+    setSuppliers(fresh.suppliers ?? []);
+    setPurchaseOrders(fresh.purchaseOrders ?? []);
+    setGrns(fresh.grns ?? []);
+    setCustomers(fresh.customers ?? []);
+    setFeatureFlags(fresh.featureFlags ?? []);
+    setPersistentNotifications(fresh.persistentNotifications ?? []);
+    setDashboardLayouts(fresh.dashboardLayouts ?? []);
+    const resetBiz = fresh.selectedBusinessId;
+    const resetSub =
+      fresh.subscriptions?.find((s) => s.businessId === resetBiz) ?? null;
+    setBillingSummary(
+      resetSub
+        ? {
+            plans: SAAS_PLAN_CATALOG,
+            entitlements: SAAS_ENTITLEMENT_MATRIX,
+            subscription: resetSub,
+            usage: {
+              activeBranches: resetSub.billableBranches,
+              allocatedSeats: resetSub.billableSeats,
+            },
+            wallet:
+              fresh.creditWallets?.find((w) => w.businessId === resetBiz) ?? null,
+            walletTransactions: (fresh.walletTransactions ?? []).filter(
+              (tx) => tx.businessId === resetBiz,
+            ),
+            invoices: (fresh.saasInvoices ?? []).filter(
+              (inv) => inv.businessId === resetBiz,
+            ),
+            canManageBilling: true,
+          }
+        : null,
+    );
     setDemoBusinesses(fresh.businesses ?? demoRepository.getBusinesses());
     setOrders(fresh.orders);
     setActivities(fresh.activities);
@@ -983,11 +1669,26 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
     scopedStockMovements,
     recipes,
     businessRecipes,
+    suppliers,
+    businessSuppliers,
+    purchaseOrders,
+    scopedPurchaseOrders,
+    grns,
+    scopedGrns,
+    customers,
+    businessCustomers,
+    businessFeatureFlags,
+    isFeatureEnabled,
+    billingSummary,
+    evaluateEntitlement,
+    checkEntitlementServer,
+    dashboardLayouts: scopedDashboardLayouts,
+    activeDashboardLayout,
     orders,
     scopedOrders,
     activities,
     scopedActivities,
-    notifications,
+    notifications: mergedNotifications,
     unreadNotificationCount,
     readNotificationIds: prefs.readNotificationIds,
     setSelectedBusinessId,
@@ -1010,6 +1711,25 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
     refundOrder,
     settleOrderPayment,
     updateOrderPaymentStatus,
+    upsertSupplier,
+    createPurchaseOrder,
+    receivePurchaseOrderGrn,
+    cancelPurchaseOrder,
+    upsertCustomer,
+    adjustCustomerLoyalty,
+    anonymizeCustomer,
+    fetchAnalyticsReport,
+    listWebhookEvents,
+    simulateWebhookDelivery,
+    retryWebhookEvent,
+    listJobRuns,
+    runOperationalDigest,
+    setFeatureFlag,
+    getBackendHealthSummary,
+    saveDashboardLayout,
+    resetDashboardLayout,
+    changeSubscriptionPlan,
+    topUpBillingWallet,
     markAllNotificationsRead,
     resetDemoData,
   };

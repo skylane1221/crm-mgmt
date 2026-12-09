@@ -1,3 +1,4 @@
+import { logger } from '../../observability/logger';
 import { errResult, type ServiceError, type ServiceResult } from '../interfaces/types';
 
 export function mapSupabaseError(raw: unknown, fallbackMsg: string): ServiceError {
@@ -53,24 +54,38 @@ export async function withRetry<T>(
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       lastResult = await operation();
-      if (!lastResult.error || !lastResult.error.retryable) {
-        return lastResult;
+    if (!lastResult.error || !lastResult.error.retryable) {
+      if (lastResult.error) {
+        logger.error('database', lastResult.error.message, lastResult.error);
       }
+      return lastResult;
+    }
     } catch (err) {
       lastResult = {
         data: null,
         error: mapSupabaseError(err, 'Network request failed.'),
       };
       if (!lastResult.error?.retryable) {
+        if (lastResult.error) {
+          logger.error('database', lastResult.error.message, lastResult.error);
+        }
         return lastResult;
       }
     }
 
     if (attempt < maxAttempts) {
+      logger.warn('network', `Retrying transient backend request (attempt ${attempt + 1}/${maxAttempts})`, {
+        code: lastResult.error?.code,
+      });
       const delayMs = 150 * attempt;
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
 
+  if (lastResult.error) {
+    logger.error('network', lastResult.error.message, lastResult.error, {
+      metadata: { exhaustedAttempts: maxAttempts },
+    });
+  }
   return lastResult;
 }

@@ -1,4 +1,5 @@
 export type DataMode = 'supabase' | 'demo';
+export type AppEnvironment = 'development' | 'staging' | 'production';
 
 export interface RuntimeEnv {
   supabaseUrl: string;
@@ -7,6 +8,8 @@ export interface RuntimeEnv {
   effectiveDataMode: DataMode;
   isSupabaseConfigured: boolean;
   configError: string | null;
+  appEnv: AppEnvironment;
+  observabilityEndpoint: string | null;
 }
 
 function decodeJwtRoleUnsafe(token: string): string | null {
@@ -36,10 +39,24 @@ export function parseRuntimeEnv(rawEnv: {
   VITE_SUPABASE_URL?: string;
   VITE_SUPABASE_ANON_KEY?: string;
   VITE_DATA_MODE?: string;
+  VITE_APP_ENV?: string;
+  VITE_OBSERVABILITY_ENDPOINT?: string;
 }): RuntimeEnv {
   const supabaseUrl = (rawEnv.VITE_SUPABASE_URL ?? '').trim();
   const supabaseAnonKey = (rawEnv.VITE_SUPABASE_ANON_KEY ?? '').trim();
   const rawMode = (rawEnv.VITE_DATA_MODE ?? '').trim().toLowerCase();
+  const rawAppEnv = (rawEnv.VITE_APP_ENV ?? '').trim().toLowerCase();
+  const rawObsEndpoint = (rawEnv.VITE_OBSERVABILITY_ENDPOINT ?? '').trim();
+
+  const appEnv: AppEnvironment =
+    rawAppEnv === 'production' || rawAppEnv === 'staging'
+      ? rawAppEnv
+      : 'development';
+
+  const observabilityEndpoint =
+    rawObsEndpoint.length > 0 && isValidHttpUrl(rawObsEndpoint)
+      ? rawObsEndpoint
+      : null;
 
   const hasUrl = supabaseUrl.length > 0;
   const hasKey = supabaseAnonKey.length > 0;
@@ -89,6 +106,8 @@ export function parseRuntimeEnv(rawEnv: {
     effectiveDataMode,
     isSupabaseConfigured,
     configError,
+    appEnv,
+    observabilityEndpoint,
   };
 }
 
@@ -96,4 +115,6 @@ export const runtimeEnv: RuntimeEnv = parseRuntimeEnv({
   VITE_SUPABASE_URL: import.meta.env.VITE_SUPABASE_URL,
   VITE_SUPABASE_ANON_KEY: import.meta.env.VITE_SUPABASE_ANON_KEY,
   VITE_DATA_MODE: import.meta.env.VITE_DATA_MODE,
+  VITE_APP_ENV: import.meta.env.VITE_APP_ENV,
+  VITE_OBSERVABILITY_ENDPOINT: import.meta.env.VITE_OBSERVABILITY_ENDPOINT,
 });

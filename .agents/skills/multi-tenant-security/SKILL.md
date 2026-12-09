@@ -1,3 +1,10 @@
+---
+name: multi-tenant-security
+description: >-
+  PostgreSQL Row Level Security (RLS), business/branch isolation, and RBAC rules for FOODOS.
+  Use whenever modifying auth, roles, permissions, RLS policies, RPCs, Edge Functions, or secret handling.
+---
+
 # Skill: FOODOS Multi-Tenant Security & RLS
 
 ## Purpose
@@ -7,7 +14,8 @@ Guarantee strict isolation between businesses and branches while enforcing RBAC 
 Use whenever modifying authentication, roles, permissions, RLS policies, Edge Functions, or tenant-scoped queries.
 
 ## Source Locations
-- RBAC & RLS Migrations: `supabase/migrations/20261205000100_init_organizations_rbac.sql`, `20261205000600_rls_policies.sql`
+- Auth & RBAC Services: `src/state/AuthContext.tsx`, `src/state/AuthorizationContext.tsx`, `src/services/auth/authorizationService.ts`, `src/components/auth/RequirePermission.tsx`
+- RBAC & RLS Migrations: `supabase/migrations/20261205000100_init_organizations_rbac.sql`, `20261205000600_rls_policies.sql`, `20261209000800_rbac_rls_hardening.sql`
 - Documentation: `docs/architecture/authorization-model.md`, `docs/security/rls-policy-matrix.md`, `docs/security/security-review.md`
 
 ## Security Rules

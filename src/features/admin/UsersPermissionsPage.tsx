@@ -30,6 +30,7 @@ import { Card, CardHeader } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
+import { EntitlementGateBanner } from '../../components/billing/EntitlementGateBanner';
 
 const ROLE_CODES: RoleCode[] = [
   'owner',
@@ -289,6 +290,8 @@ export function UsersPermissionsPage() {
           ) : null
         }
       />
+
+      <EntitlementGateBanner featureKey="employee_seats" />
 
       {/* Demo Role & Branch Isolation Simulator (visible only in demo mode) */}
       {authMode === 'demo' && (

@@ -1,3 +1,10 @@
+---
+name: supabase-database
+description: >-
+  PostgreSQL schema design, migrations, numeric/UUID conventions, RLS enforcement, and RPC workflows for FOODOS.
+  Use whenever adding or editing migrations, database tables, indexes, constraints, or SECURITY DEFINER RPCs.
+---
+
 # Skill: FOODOS Supabase Database & Migrations
 
 ## Purpose
@@ -8,7 +15,8 @@ Use whenever creating or modifying database tables, indexes, constraints, trigge
 
 ## Source Locations
 - Config: `supabase/config.toml`
-- Migrations: `supabase/migrations/20261205000100_*` through `20261205000600_*`
+- Migrations: `supabase/migrations/20261205000100_*` through `20261209001300_*`
+- SQL Verification Tests: `supabase/tests/*.sql`
 - Reference Docs: `docs/architecture/database-schema.md`, `docs/implementation/migration-guide.md`
 
 ## Rules & Conventions

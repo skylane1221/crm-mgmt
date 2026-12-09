@@ -1,10 +1,19 @@
 import type {
   ActivityEvent,
+  Branch,
   Business,
+  BusinessAnalyticsReport,
+  Customer,
+  CustomerSegment,
+  DateFilterState,
   DiscountType,
+  FeatureFlagKey,
+  FeatureFlagRecord,
+  GoodsReceivedNote,
   Ingredient,
   IngredientCategory,
   KitchenStatus,
+  NotificationItem,
   Order,
   OrderStatusHistoryEntry,
   OrderType,
@@ -12,14 +21,36 @@ import type {
   PaymentStatus,
   PosCartItem,
   Product,
+  PurchaseOrder,
   Recipe,
+  ScheduledJobRun,
   StockAdjustment,
   StockAdjustmentType,
   StockMovement,
   StockMovementType,
   StockStatus,
   StockUnit,
+  Supplier,
+  SupplierStatus,
+  WebhookEventRecord,
+  WebhookProvider,
 } from '../../../types/domain';
+import type {
+  DashboardLayoutAst,
+  DashboardLayoutScope,
+  SavedDashboardLayout,
+} from '../../../types/dashboard';
+import type {
+  BillingCycle,
+  BusinessBillingSummary,
+  BusinessSubscription,
+  CreditWallet,
+  CreditWalletTransaction,
+  EntitlementEvaluation,
+  EntitlementKey,
+  PlanCode,
+  SaasInvoice,
+} from '../../../types/billing';
 import type {
   PageQuery,
   PaginatedResult,
@@ -243,10 +274,265 @@ export interface IActivityRepository {
   ): Promise<ServiceResult<ActivityEvent[]>>;
 }
 
+export interface SupplierUpsertInput {
+  id?: string;
+  name: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+  gstin?: string;
+  status: SupplierStatus;
+  items: Array<{
+    ingredientId: string;
+    contractedUnitCost: number;
+    leadTimeDays: number;
+    supplierSku?: string;
+  }>;
+}
+
+export interface PurchaseOrderCreateInput {
+  branchId: string;
+  supplierId: string;
+  expectedDate?: string;
+  taxAmount: number;
+  items: Array<{
+    ingredientId: string;
+    orderedQty: number;
+    unitCost: number;
+  }>;
+}
+
+export interface GrnReceiveInput {
+  purchaseOrderId: string;
+  supplierInvoiceRef?: string;
+  notes?: string;
+  receipts: Array<{
+    poItemId: string;
+    receivedQty: number;
+  }>;
+}
+
+export interface CustomerUpsertInput {
+  id?: string;
+  fullName: string;
+  phone?: string;
+  email?: string;
+  segment: CustomerSegment;
+  marketingOptIn: boolean;
+  notes?: string;
+}
+
+export interface LoyaltyAdjustInput {
+  customerId: string;
+  pointsDelta: number;
+  reason: string;
+}
+
+export interface IProcurementRepository {
+  listSuppliers(businessId: string): Promise<ServiceResult<Supplier[]>>;
+  upsertSupplier(
+    businessId: string,
+    branchId: string,
+    actorName: string,
+    input: SupplierUpsertInput,
+  ): Promise<ServiceResult<Supplier>>;
+  listPurchaseOrders(
+    businessId: string,
+    branchIds: string[],
+  ): Promise<ServiceResult<PurchaseOrder[]>>;
+  listGrns(
+    businessId: string,
+    branchIds: string[],
+  ): Promise<ServiceResult<GoodsReceivedNote[]>>;
+  createPurchaseOrder(
+    businessId: string,
+    actorName: string,
+    input: PurchaseOrderCreateInput,
+  ): Promise<ServiceResult<PurchaseOrder>>;
+  receiveGrn(
+    businessId: string,
+    actorName: string,
+    input: GrnReceiveInput,
+  ): Promise<ServiceResult<GoodsReceivedNote>>;
+  cancelPurchaseOrder(
+    businessId: string,
+    actorName: string,
+    purchaseOrderId: string,
+  ): Promise<ServiceResult<PurchaseOrder>>;
+}
+
+export interface ICrmRepository {
+  listCustomers(businessId: string): Promise<ServiceResult<Customer[]>>;
+  upsertCustomer(
+    businessId: string,
+    branchId: string,
+    actorName: string,
+    input: CustomerUpsertInput,
+  ): Promise<ServiceResult<Customer>>;
+  adjustLoyaltyPoints(
+    businessId: string,
+    branchId: string,
+    actorName: string,
+    input: LoyaltyAdjustInput,
+  ): Promise<ServiceResult<Customer>>;
+  anonymizeCustomer(
+    businessId: string,
+    branchId: string,
+    actorName: string,
+    customerId: string,
+    reason?: string,
+  ): Promise<ServiceResult<{ id: string }>>;
+}
+
+export interface IAnalyticsRepository {
+  getAnalyticsReport(params: {
+    businessId: string;
+    branchIds: string[];
+    branches: Branch[];
+    dateFilter: DateFilterState;
+  }): Promise<ServiceResult<BusinessAnalyticsReport>>;
+}
+
+export interface DemoWebhookVerifyInput {
+  provider: WebhookProvider;
+  externalEventId: string;
+  eventType: string;
+  rawBody: string;
+  providedSignature: string;
+  signingSecret: string;
+}
+
+export interface IOpsRepository {
+  listWebhookEvents(
+    businessId: string,
+    provider?: WebhookProvider | 'all',
+  ): Promise<ServiceResult<WebhookEventRecord[]>>;
+  verifyAndRecordWebhook(
+    businessId: string,
+    actorName: string,
+    input: DemoWebhookVerifyInput,
+  ): Promise<ServiceResult<WebhookEventRecord>>;
+  retryWebhookEvent(
+    businessId: string,
+    actorName: string,
+    eventId: string,
+  ): Promise<ServiceResult<WebhookEventRecord>>;
+  listJobRuns(businessId: string): Promise<ServiceResult<ScheduledJobRun[]>>;
+  runOperationalDigest(
+    businessId: string,
+    actorName: string,
+    triggerType?: 'manual' | 'scheduled',
+  ): Promise<ServiceResult<ScheduledJobRun>>;
+  listFeatureFlags(businessId: string): Promise<ServiceResult<FeatureFlagRecord[]>>;
+  setFeatureFlag(
+    businessId: string,
+    actorName: string,
+    flagKey: FeatureFlagKey,
+    enabled: boolean,
+  ): Promise<ServiceResult<FeatureFlagRecord>>;
+  listPersistentNotifications(
+    businessId: string,
+    branchIds: string[],
+  ): Promise<ServiceResult<NotificationItem[]>>;
+  markPersistentNotificationsRead(
+    businessId: string,
+    notificationIds?: string[],
+  ): Promise<ServiceResult<{ updatedCount: number }>>;
+  getBackendHealthStatus(
+    businessId: string,
+  ): Promise<
+    ServiceResult<{
+      databaseHealthy: boolean;
+      latencyMs: number;
+      unreadNotifications: number;
+    }>
+  >;
+}
+
+export interface DashboardLayoutSaveInput {
+  scope: DashboardLayoutScope;
+  name: string;
+  layout: DashboardLayoutAst;
+}
+
+export interface IDashboardLayoutRepository {
+  listLayouts(
+    businessId: string,
+    userId: string,
+  ): Promise<ServiceResult<SavedDashboardLayout[]>>;
+  saveLayout(
+    businessId: string,
+    userId: string,
+    actorName: string,
+    input: DashboardLayoutSaveInput,
+  ): Promise<ServiceResult<SavedDashboardLayout>>;
+  resetLayout(
+    businessId: string,
+    userId: string,
+    scope: DashboardLayoutScope,
+  ): Promise<ServiceResult<{ reset: boolean }>>;
+}
+
+export interface SubscriptionPlanChangeInput {
+  planCode: PlanCode;
+  billingCycle: BillingCycle;
+  billableBranches?: number;
+  billableSeats?: number;
+  externalProvider?: 'manual_sandbox' | 'lago';
+}
+
+export interface WalletTopUpInput {
+  credits: number;
+  reason: string;
+}
+
+export interface IBillingRepository {
+  getBillingSummary(
+    businessId: string,
+    branchCount: number,
+    seatCount: number,
+  ): Promise<ServiceResult<BusinessBillingSummary>>;
+  checkEntitlement(
+    businessId: string,
+    featureKey: EntitlementKey,
+    branchCount: number,
+    seatCount: number,
+  ): Promise<ServiceResult<EntitlementEvaluation>>;
+  changePlan(
+    businessId: string,
+    actorName: string,
+    branchCount: number,
+    seatCount: number,
+    input: SubscriptionPlanChangeInput,
+  ): Promise<
+    ServiceResult<{
+      subscription: BusinessSubscription;
+      invoice: SaasInvoice;
+      wallet: CreditWallet | null;
+    }>
+  >;
+  topUpWallet(
+    businessId: string,
+    actorName: string,
+    input: WalletTopUpInput,
+  ): Promise<
+    ServiceResult<{
+      wallet: CreditWallet;
+      transaction: CreditWalletTransaction;
+    }>
+  >;
+}
+
 export interface IWorkspaceRepositories {
   mode: 'demo' | 'supabase';
   menu: IMenuRepository;
   inventory: IInventoryRepository;
   orders: IOrderRepository;
+  procurement: IProcurementRepository;
+  crm: ICrmRepository;
+  analytics: IAnalyticsRepository;
+  ops: IOpsRepository;
+  dashboards: IDashboardLayoutRepository;
+  billing: IBillingRepository;
   activities: IActivityRepository;
 }

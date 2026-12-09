@@ -6,6 +6,7 @@ import {
   ChefHat,
   CreditCard,
   IndianRupee,
+  LayoutGrid,
   Package,
   ShoppingBag,
   TrendingUp,
@@ -13,7 +14,11 @@ import {
 import { useFoodos } from '../../state/FoodosContext';
 import { useAuthorization } from '../../state/AuthorizationContext';
 import { ROLE_DEFINITIONS } from '../../services/auth/authorizationService';
-import { computeDashboardMetrics } from '../../services/dashboardAnalytics';
+import type { ReactNode } from 'react';
+import { computeDashboardMetrics, type DashboardMetrics } from '../../services/dashboardAnalytics';
+import { DataStateNotice } from '../../components/ui/DataStateNotice';
+import { DateRangeFilterBar } from '../../components/ui/DateRangeFilterBar';
+import { useAnalyticsReportData } from '../insights/useAnalyticsReportData';
 import type { DatePreset } from '../../types/domain';
 import {
   formatINR,
@@ -45,17 +50,14 @@ const DATE_OPTIONS: { value: DatePreset; label: string }[] = [
 
 export function DashboardPage() {
   const {
+    dataMode,
     selectedBusiness,
     selectedBranch,
     activeBranchIds,
     dateFilter,
-    setDateFilter,
     orders,
     businessProducts,
     ingredients,
-    scopedOrders,
-    scopedIngredients,
-    scopedActivities,
   } = useFoodos();
   const { getPermissionsForScope, getRoleForScope } = useAuthorization();
 
@@ -128,6 +130,10 @@ export function DashboardPage() {
     );
   }
 
+  if (dataMode === 'supabase') {
+    return <LiveSupabaseDashboard />;
+  }
+
   const metrics = computeDashboardMetrics({
     branchIds: activeBranchIds,
     dateFilter,
@@ -135,6 +141,127 @@ export function DashboardPage() {
     products: businessProducts,
     ingredients,
   });
+
+  return <DashboardMetricsContent metrics={metrics} liveMode={false} />;
+}
+
+function LiveSupabaseDashboard() {
+  const {
+    selectedBusiness,
+    selectedBranch,
+    activeBranchIds,
+    dateFilter,
+    setDateFilter,
+    scopedIngredients,
+  } = useFoodos();
+  const { loading, report, error, refresh } = useAnalyticsReportData(true);
+
+  if (!report) {
+    const branchScopeLabel = selectedBranch
+      ? `${selectedBranch.name} (${selectedBranch.code})`
+      : `All ${activeBranchIds.length} outlets`;
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Executive Operations Dashboard"
+          subtitle={`${selectedBusiness.name} · ${branchScopeLabel}`}
+          demoBadgeLabel="Supabase Live Telemetry · INR"
+        />
+        <DateRangeFilterBar
+          dateFilter={dateFilter}
+          onChange={setDateFilter}
+          rightNote="Showing live database figures for this scope"
+        />
+        <DataStateNotice
+          loading={loading}
+          error={error}
+          onRetry={refresh}
+          loadingLabel="Loading live analytics metrics from Supabase..."
+        />
+      </div>
+    );
+  }
+
+  const lowStockCount = scopedIngredients.filter(
+    (i) => getIngredientStatus(i) === 'low_stock',
+  ).length;
+  const outOfStockCount = scopedIngredients.filter(
+    (i) => getIngredientStatus(i) === 'out_of_stock',
+  ).length;
+  const totalProductRev = report.byProduct.reduce((sum, p) => sum + p.revenue, 0);
+
+  const metrics: DashboardMetrics = {
+    rangeLabel: report.rangeLabel,
+    grossSales: report.summary.grossSales,
+    netSales: report.summary.netSales,
+    totalOrders: report.summary.totalOrders,
+    avgOrderValue: report.summary.avgOrderValue,
+    grossProfit: report.summary.grossProfit,
+    grossMarginPct:
+      report.summary.netSales > 0
+        ? Math.round((report.summary.grossProfit / report.summary.netSales) * 1000) / 10
+        : 0,
+    lowStockCount,
+    outOfStockCount,
+    comparisonNote: `${report.summary.cancelledOrders} cancelled · ${report.rangeLabel}`,
+    revenueTrend: report.dailyTrend.map((d) => ({
+      label: d.date,
+      grossSales: d.grossSales,
+      netSales: d.netSales,
+      orders: d.ordersCount,
+    })),
+    channelSplit: report.byChannel.map((c) => ({
+      channel: c.orderType,
+      orders: c.ordersCount,
+      sales: c.grossSales,
+      sharePct: c.sharePct,
+    })),
+    topProducts: report.byProduct.slice(0, 6).map((p) => ({
+      productId: p.productId,
+      name: p.productName,
+      sku: p.sku,
+      category: p.categoryName,
+      unitsSold: p.unitsSold,
+      revenue: p.revenue,
+      sharePct:
+        totalProductRev > 0
+          ? Math.round((p.revenue / totalProductRev) * 1000) / 10
+          : 0,
+    })),
+  };
+
+  return (
+    <DashboardMetricsContent
+      metrics={metrics}
+      liveMode
+      notice={
+        error ? (
+          <DataStateNotice error={error} onRetry={refresh} />
+        ) : undefined
+      }
+    />
+  );
+}
+
+function DashboardMetricsContent({
+  metrics,
+  liveMode,
+  notice,
+}: {
+  metrics: DashboardMetrics;
+  liveMode: boolean;
+  notice?: ReactNode;
+}) {
+  const {
+    selectedBusiness,
+    selectedBranch,
+    activeBranchIds,
+    dateFilter,
+    setDateFilter,
+    scopedIngredients,
+    scopedOrders,
+    scopedActivities,
+  } = useFoodos();
 
   const lowStockItems = scopedIngredients
     .filter((ing) => getIngredientStatus(ing) !== 'in_stock')
@@ -202,7 +329,11 @@ export function DashboardPage() {
       <PageHeader
         title="Executive Operations Dashboard"
         subtitle={`${selectedBusiness.name} · ${branchScopeLabel}`}
-        demoBadgeLabel="Demonstration Data · Sample INR Metrics"
+        demoBadgeLabel={
+          liveMode
+            ? 'Supabase Live Telemetry · INR'
+            : 'Demonstration Data · Sample INR Metrics'
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Link to="/pos">
@@ -215,6 +346,12 @@ export function DashboardPage() {
               <Button variant="secondary" size="sm">
                 <ChefHat className="h-3.5 w-3.5" />
                 Kitchen Display
+              </Button>
+            </Link>
+            <Link to="/custom-dashboard">
+              <Button variant="secondary" size="sm">
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Custom View
               </Button>
             </Link>
           </div>
@@ -273,10 +410,14 @@ export function DashboardPage() {
             </div>
           )}
           <span className="text-[11px] text-[var(--color-text-muted)]">
-            Showing sample business figures for demonstration
+            {liveMode
+              ? 'Showing live database figures for this business & branch scope'
+              : 'Showing sample business figures for demonstration'}
           </span>
         </div>
       </Card>
+
+      {notice}
 
       {/* 6 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3.5">
@@ -358,7 +499,11 @@ export function DashboardPage() {
         <Card className="xl:col-span-7 overflow-hidden">
           <CardHeader
             title="Recent Orders"
-            subtitle="Live demo orders synced with POS and KDS"
+            subtitle={
+              liveMode
+                ? 'Live orders synced via Supabase'
+                : 'Live demo orders synced with POS and KDS'
+            }
             action={
               <Link
                 to="/orders"

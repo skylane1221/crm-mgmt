@@ -1,18 +1,11 @@
 import {
   Armchair,
-  BarChart3,
   CalendarClock,
-  FileBarChart,
   FolderTree,
   Landmark,
-  Plug,
   Receipt,
   Settings,
   SlidersHorizontal,
-  Store,
-  Truck,
-  UserCog,
-  Users,
 } from 'lucide-react';
 import type { ComingSoonModuleConfig } from './ComingSoonPage';
 
@@ -73,62 +66,6 @@ export const COMING_SOON_MODULES: Record<string, ComingSoonModuleConfig> = {
     ],
     relatedActiveRoute: { label: 'Manage Menu Items', to: '/menu' },
   },
-  suppliers: {
-    title: 'Suppliers',
-    section: 'Inventory',
-    description:
-      'Vendor directory with FSSAI & GSTIN compliance records, contracted rate cards, lead times, and branch-specific delivery schedules.',
-    icon: Truck,
-    plannedScope: [
-      'Vendor master & GSTIN verification',
-      'Contracted ingredient rate cards',
-      'Lead time & fulfillment scoring',
-      'Credit terms & payment cycles',
-    ],
-    relatedActiveRoute: { label: 'Open Stock Overview', to: '/inventory' },
-  },
-  'purchase-orders': {
-    title: 'Purchase Orders',
-    section: 'Inventory',
-    description:
-      'Procurement lifecycle from auto-suggested low-stock indents to vendor PO dispatch, Goods Received Notes (GRN), and invoice matching.',
-    icon: Store,
-    plannedScope: [
-      'Auto-indent from reorder thresholds',
-      'PO approval workflow & PDF export',
-      'GRN partial delivery & variance check',
-      'Direct stock update on GRN sign-off',
-    ],
-    relatedActiveRoute: { label: 'View Low-Stock Ingredients', to: '/ingredients' },
-  },
-  customers: {
-    title: 'Customers & CRM',
-    section: 'Management',
-    description:
-      'Unified guest profiles across dine-in, takeaway, and online channels with order history, loyalty wallet points, and feedback logs.',
-    icon: Users,
-    plannedScope: [
-      'Unified phone-number guest directory',
-      'Visit frequency & lifetime spend LTV',
-      'Points & cashback loyalty programs',
-      'Automated birthday & win-back campaigns',
-    ],
-    relatedActiveRoute: { label: 'View Orders', to: '/orders' },
-  },
-  employees: {
-    title: 'Employees & Shifts',
-    section: 'Management',
-    description:
-      'Outlet staff roster, shift scheduling, POS PIN assignment, attendance logs, and station-level performance summaries.',
-    icon: UserCog,
-    plannedScope: [
-      'Multi-branch shift roster builder',
-      'POS terminal PIN & cashier shifts',
-      'Clock-in / clock-out attendance tracking',
-      'Kitchen & FOH role assignments',
-    ],
-    relatedActiveRoute: { label: 'Open Kitchen Display', to: '/kds' },
-  },
   expenses: {
     title: 'Expenses',
     section: 'Management',
@@ -156,33 +93,6 @@ export const COMING_SOON_MODULES: Record<string, ComingSoonModuleConfig> = {
     ],
     relatedActiveRoute: { label: 'View Orders Settlement', to: '/orders' },
   },
-  analytics: {
-    title: 'Advanced Analytics',
-    section: 'Insights',
-    description:
-      'Deep cohort analysis, menu engineering matrix (Stars vs Dogs), hour-by-hour demand heatmaps, and multi-outlet benchmarking.',
-    icon: BarChart3,
-    plannedScope: [
-      'Menu engineering profitability matrix',
-      'Outlet-to-outlet KPI comparison',
-      'Daypart & weather demand correlation',
-      'Wastage & kitchen prep-time analytics',
-    ],
-  },
-  reports: {
-    title: 'Reports & Exports',
-    section: 'Insights',
-    description:
-      'Scheduled executive CSV/PDF report packs for daily sales registers (DSR), item-wise tax splits, stock valuation, and void audits.',
-    icon: FileBarChart,
-    plannedScope: [
-      'Daily Sales Register (DSR) exports',
-      'GST tax slab summary reports',
-      'Stock movement & wastage audit PDF',
-      'Scheduled email digest delivery',
-    ],
-    relatedActiveRoute: { label: 'View Orders Log', to: '/orders' },
-  },
   settings: {
     title: 'Settings',
     section: 'Administration',
@@ -196,19 +106,5 @@ export const COMING_SOON_MODULES: Record<string, ComingSoonModuleConfig> = {
       'Outlet operating hours & holidays',
     ],
     relatedActiveRoute: { label: 'Open Menu Management', to: '/menu' },
-  },
-  integrations: {
-    title: 'Integrations',
-    section: 'Administration',
-    description:
-      'Bi-directional connectors for food delivery aggregators, UPI/EDC payment terminals, accounting ERPs, and cloud fiscal printers.',
-    icon: Plug,
-    plannedScope: [
-      'Swiggy & Zomato menu/order sync',
-      'Razorpay / Pine Labs / Paytm EDC hooks',
-      'TallyPrime & Zoho Books journal sync',
-      'WhatsApp receipt & alert webhooks',
-    ],
-    relatedActiveRoute: { label: 'Open Orders Queue', to: '/orders' },
   },
 };

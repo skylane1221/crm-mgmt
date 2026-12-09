@@ -1,14 +1,22 @@
+---
+name: inventory-management
+description: >-
+  Audit-safe inventory ledger, Bills of Materials (BOM) recipes, suppliers, and PO/GRN workflows for FOODOS.
+  Use when editing stock balances, stock movements, recipes, suppliers, purchase orders, or GRNs.
+---
+
 # Skill: FOODOS Inventory Ledger & Recipe Consumption
 
 ## Purpose
 Maintain auditable branch stock levels, recipe Bills of Materials (BOM), and procurement flows.
 
 ## When to Use
-Use when modifying `src/features/inventory/*`, `ingredients`, `stock_balances`, `stock_movements`, `recipes`, or procurement tables.
+Use when modifying `src/features/inventory/*`, `src/features/operations/SuppliersPage.tsx`, `PurchaseOrdersPage.tsx`, `ingredients`, `stock_balances`, `stock_movements`, `recipes`, or procurement tables.
 
 ## Source Locations
-- UI: `src/features/inventory/StockOverviewPage.tsx`, `IngredientsPage.tsx`, `AddIngredientModal.tsx`, `AdjustStockModal.tsx`
-- Schema: `supabase/migrations/20261205000400_inventory_recipes_procurement.sql`
+- Inventory & BOM UI: `src/features/inventory/StockOverviewPage.tsx`, `IngredientsPage.tsx`, `RecipesPage.tsx`, `AddIngredientModal.tsx`, `AdjustStockModal.tsx`
+- Procurement UI: `src/features/operations/SuppliersPage.tsx`, `src/features/operations/PurchaseOrdersPage.tsx`
+- Schema: `supabase/migrations/20261205000400_inventory_recipes_procurement.sql`, `20261209001100_inventory_ledger_and_recipes.sql`, `20261209001200_operations_procurement_crm_analytics.sql`
 
 ## Business Rules
 - Never mutate stock balances in production without appending an immutable row to `stock_movements`.

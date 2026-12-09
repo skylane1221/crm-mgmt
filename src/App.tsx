@@ -11,11 +11,21 @@ import { ForgotPasswordPage } from './features/auth/ForgotPasswordPage';
 import { ResetPasswordPage } from './features/auth/ResetPasswordPage';
 import { OnboardingPage } from './features/onboarding/OnboardingPage';
 import { UsersPermissionsPage } from './features/admin/UsersPermissionsPage';
+import { IntegrationsPage } from './features/admin/IntegrationsPage';
+import { BillingPage } from './features/admin/BillingPage';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { MenuPage } from './features/menu/MenuPage';
 import { StockOverviewPage } from './features/inventory/StockOverviewPage';
 import { IngredientsPage } from './features/inventory/IngredientsPage';
 import { RecipesPage } from './features/inventory/RecipesPage';
+import { SuppliersPage } from './features/operations/SuppliersPage';
+import { PurchaseOrdersPage } from './features/operations/PurchaseOrdersPage';
+import { CustomersPage } from './features/operations/CustomersPage';
+import { EmployeesPage } from './features/operations/EmployeesPage';
+import { AnalyticsPage } from './features/insights/AnalyticsPage';
+import { ReportsPage } from './features/insights/ReportsPage';
+import { AssistantPage } from './features/assistant/AssistantPage';
+import { CustomDashboardPage } from './features/dashboards/CustomDashboardPage';
 import { OrdersPage } from './features/orders/OrdersPage';
 import { PosPage } from './features/pos/PosPage';
 import { KdsPage } from './features/kds/KdsPage';
@@ -167,12 +177,132 @@ export function App() {
                 }
               />
               <Route
+                path="/suppliers"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="procurement.manage">
+                        <SuppliersPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/purchase-orders"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="procurement.manage">
+                        <PurchaseOrdersPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/customers"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="customers.manage">
+                        <CustomersPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/employees"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="members.manage">
+                        <EmployeesPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/analytics"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="analytics.read">
+                        <AnalyticsPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/reports"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="analytics.read">
+                        <ReportsPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/assistant"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="analytics.read">
+                        <AssistantPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/custom-dashboard"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="analytics.read">
+                        <CustomDashboardPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="/users-permissions"
                 element={
                   <ProtectedRoute>
                     <AppShell>
                       <RequirePermission permission="members.manage">
                         <UsersPermissionsPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/integrations"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="business.manage">
+                        <IntegrationsPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/billing"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="business.manage">
+                        <BillingPage />
                       </RequirePermission>
                     </AppShell>
                   </ProtectedRoute>
