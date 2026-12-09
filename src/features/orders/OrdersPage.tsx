@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChefHat, ClipboardList, CreditCard, Eye, Search } from 'lucide-react';
 import { useFoodos } from '../../state/FoodosContext';
+import { useAuthorization } from '../../state/AuthorizationContext';
 import type { KitchenStatus, Order, OrderType } from '../../types/domain';
 import {
   formatINR,
@@ -52,6 +53,24 @@ export function OrdersPage() {
     updateOrderKitchenStatus,
     updateOrderPaymentStatus,
   } = useFoodos();
+  const { hasPermission } = useAuthorization();
+
+  const branchScope = selectedBranch ? selectedBranch.id : null;
+  const canUpdateKitchen = hasPermission(
+    selectedBusiness.id,
+    branchScope,
+    'kds.update',
+  );
+  const canCancelOrder = hasPermission(
+    selectedBusiness.id,
+    branchScope,
+    'orders.cancel',
+  );
+  const canRefundOrder = hasPermission(
+    selectedBusiness.id,
+    branchScope,
+    'orders.refund',
+  );
 
   const [statusFilter, setStatusFilter] = useState<'All' | KitchenStatus>('All');
   const [typeFilter, setTypeFilter] = useState<'All' | OrderType>('All');
@@ -278,7 +297,7 @@ export function OrdersPage() {
 
                       <td className="py-3 px-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
-                          {nextAction && (
+                          {canUpdateKitchen && nextAction && (
                             <Button
                               size="sm"
                               variant="primary"
@@ -318,6 +337,9 @@ export function OrdersPage() {
             ? branchMap.get(selectedOrder.branchId) ?? selectedOrder.branchId
             : ''
         }
+        canUpdateKitchen={canUpdateKitchen}
+        canCancelOrder={canCancelOrder}
+        canRefundOrder={canRefundOrder}
         onClose={() => setSelectedOrderId(null)}
         onUpdateKitchenStatus={updateOrderKitchenStatus}
         onUpdatePaymentStatus={updateOrderPaymentStatus}

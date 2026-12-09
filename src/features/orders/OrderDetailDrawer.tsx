@@ -16,6 +16,9 @@ import {
 interface OrderDetailDrawerProps {
   order: Order | null;
   branchLabel: string;
+  canUpdateKitchen?: boolean;
+  canCancelOrder?: boolean;
+  canRefundOrder?: boolean;
   onClose: () => void;
   onUpdateKitchenStatus: (orderId: string, status: KitchenStatus) => void;
   onUpdatePaymentStatus: (orderId: string, status: PaymentStatus) => void;
@@ -24,6 +27,9 @@ interface OrderDetailDrawerProps {
 export function OrderDetailDrawer({
   order,
   branchLabel,
+  canUpdateKitchen = true,
+  canCancelOrder = true,
+  canRefundOrder = true,
   onClose,
   onUpdateKitchenStatus,
   onUpdatePaymentStatus,
@@ -31,7 +37,9 @@ export function OrderDetailDrawer({
   if (!order) return null;
 
   const canCancel =
-    order.kitchenStatus !== 'Completed' && order.kitchenStatus !== 'Cancelled';
+    canCancelOrder &&
+    order.kitchenStatus !== 'Completed' &&
+    order.kitchenStatus !== 'Cancelled';
 
   return (
     <Modal
@@ -44,7 +52,7 @@ export function OrderDetailDrawer({
       footer={
         <div className="w-full flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            {order.kitchenStatus === 'New' && (
+            {canUpdateKitchen && order.kitchenStatus === 'New' && (
               <Button
                 variant="primary"
                 size="sm"
@@ -53,7 +61,7 @@ export function OrderDetailDrawer({
                 Start Preparing
               </Button>
             )}
-            {order.kitchenStatus === 'Preparing' && (
+            {canUpdateKitchen && order.kitchenStatus === 'Preparing' && (
               <Button
                 variant="primary"
                 size="sm"
@@ -62,7 +70,7 @@ export function OrderDetailDrawer({
                 Mark Ready
               </Button>
             )}
-            {order.kitchenStatus === 'Ready' && (
+            {canUpdateKitchen && order.kitchenStatus === 'Ready' && (
               <Button
                 variant="primary"
                 size="sm"
@@ -103,21 +111,23 @@ export function OrderDetailDrawer({
             </div>
             <div className="flex items-center gap-2">
               <PaymentStatusBadge status={order.paymentStatus} />
-              <select
-                aria-label="Update payment status"
-                value={order.paymentStatus}
-                onChange={(e) =>
-                  onUpdatePaymentStatus(
-                    order.id,
-                    e.target.value as PaymentStatus,
-                  )
-                }
-                className="h-7 px-2 rounded-[5px] border border-[var(--color-border-strong)] bg-[var(--color-surface)] text-[11px]"
-              >
-                <option value="Paid">Paid</option>
-                <option value="Pending">Pending</option>
-                <option value="Refunded">Refunded</option>
-              </select>
+              {canRefundOrder && (
+                <select
+                  aria-label="Update payment status"
+                  value={order.paymentStatus}
+                  onChange={(e) =>
+                    onUpdatePaymentStatus(
+                      order.id,
+                      e.target.value as PaymentStatus,
+                    )
+                  }
+                  className="h-7 px-2 rounded-[5px] border border-[var(--color-border-strong)] bg-[var(--color-surface)] text-[11px]"
+                >
+                  <option value="Paid">Paid</option>
+                  <option value="Pending">Pending</option>
+                  <option value="Refunded">Refunded</option>
+                </select>
+              )}
             </div>
           </div>
         </div>

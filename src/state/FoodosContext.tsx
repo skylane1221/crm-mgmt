@@ -11,6 +11,7 @@ import {
   demoRepository,
   type PersistedDemoSnapshot,
 } from '../services/demoRepository';
+import { useAuthorization } from './AuthorizationContext';
 import type {
   ActivityEvent,
   Branch,
@@ -123,9 +124,26 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<PersistedDemoSnapshot>(() =>
     demoRepository.loadSnapshot(),
   );
+  const {
+    businesses: authorizedBusinesses,
+    branches: authorizedAllBranches,
+    getAuthorizedBranchesForBusiness,
+  } = useAuthorization();
 
-  const businesses = useMemo(() => demoRepository.getBusinesses(), []);
-  const allBranches = useMemo(() => demoRepository.getBranches(), []);
+  const businesses = useMemo(
+    () =>
+      authorizedBusinesses.length > 0
+        ? authorizedBusinesses
+        : demoRepository.getBusinesses(),
+    [authorizedBusinesses],
+  );
+  const allBranches = useMemo(
+    () =>
+      authorizedAllBranches.length > 0
+        ? authorizedAllBranches
+        : demoRepository.getBranches(),
+    [authorizedAllBranches],
+  );
 
   useEffect(() => {
     demoRepository.saveSnapshot(snapshot);
@@ -138,13 +156,16 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
     [businesses, snapshot.selectedBusinessId],
   );
 
-  const businessBranches = useMemo(
-    () => allBranches.filter((b) => b.businessId === selectedBusiness.id),
-    [allBranches, selectedBusiness.id],
-  );
+  const businessBranches = useMemo(() => {
+    const scoped = getAuthorizedBranchesForBusiness(selectedBusiness.id);
+    if (scoped.length > 0) return scoped;
+    return allBranches.filter((b) => b.businessId === selectedBusiness.id);
+  }, [allBranches, getAuthorizedBranchesForBusiness, selectedBusiness.id]);
 
   const selectedBranch = useMemo(() => {
-    if (snapshot.selectedBranchId === 'all') return null;
+    if (snapshot.selectedBranchId === 'all' && businessBranches.length > 1) {
+      return null;
+    }
     return (
       businessBranches.find((b) => b.id === snapshot.selectedBranchId) ??
       businessBranches[0] ??
@@ -153,7 +174,7 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
   }, [businessBranches, snapshot.selectedBranchId]);
 
   const activeBranchIds = useMemo(() => {
-    if (snapshot.selectedBranchId === 'all') {
+    if (snapshot.selectedBranchId === 'all' && businessBranches.length > 1) {
       return businessBranches.map((b) => b.id);
     }
     return selectedBranch ? [selectedBranch.id] : businessBranches.map((b) => b.id);

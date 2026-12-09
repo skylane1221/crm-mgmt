@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Edit3, Plus, Search, UtensilsCrossed } from 'lucide-react';
 import { useFoodos, type CreateProductInput } from '../../state/FoodosContext';
+import { useAuthorization } from '../../state/AuthorizationContext';
 import type { Product } from '../../types/domain';
 import { formatINR, TAX_CATEGORY_META } from '../../utils/format';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -14,11 +15,18 @@ import { ProductFormModal } from './ProductFormModal';
 export function MenuPage() {
   const {
     selectedBusiness,
+    selectedBranch,
     businessProducts,
     createProduct,
     updateProduct,
     toggleProductAvailability,
   } = useFoodos();
+  const { hasPermission } = useAuthorization();
+  const canEditMenu = hasPermission(
+    selectedBusiness.id,
+    selectedBranch?.id ?? null,
+    'menu.write',
+  );
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -77,10 +85,12 @@ export function MenuPage() {
         subtitle={`${selectedBusiness.name} · ${businessProducts.length} catalog products (${availableCount} active, ${unavailableCount} unavailable)`}
         demoBadgeLabel="Demo Catalog · Local CRUD"
         actions={
-          <Button variant="primary" onClick={openCreateModal}>
-            <Plus className="h-4 w-4" />
-            Add Product
-          </Button>
+          canEditMenu ? (
+            <Button variant="primary" onClick={openCreateModal}>
+              <Plus className="h-4 w-4" />
+              Add Product
+            </Button>
+          ) : null
         }
       />
 
@@ -218,9 +228,14 @@ export function MenuPage() {
                     <td className="py-3 px-3 whitespace-nowrap">
                       <button
                         type="button"
-                        onClick={() => toggleProductAvailability(product.id)}
-                        title="Click to toggle product availability"
-                        className="cursor-pointer"
+                        disabled={!canEditMenu}
+                        onClick={() => canEditMenu && toggleProductAvailability(product.id)}
+                        title={
+                          canEditMenu
+                            ? 'Click to toggle product availability'
+                            : 'Read-only (menu.write required)'
+                        }
+                        className={canEditMenu ? 'cursor-pointer' : 'cursor-default'}
                       >
                         {product.available ? (
                           <Badge tone="success" dot>
@@ -235,14 +250,20 @@ export function MenuPage() {
                     </td>
 
                     <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => openEditModal(product)}
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                        Edit
-                      </Button>
+                      {canEditMenu ? (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => openEditModal(product)}
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          Edit
+                        </Button>
+                      ) : (
+                        <span className="text-[11px] text-[var(--color-text-muted)]">
+                          Read-only
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}

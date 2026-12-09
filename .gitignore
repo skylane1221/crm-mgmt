@@ -3,6 +3,11 @@ logs
 *.log
 npm-debug.log*
 
+# Environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+
 # Dependencies
 node_modules
 
@@ -10,6 +15,15 @@ node_modules
 dist
 dist-ssr
 *.local
+
+# Test & coverage artifacts
+coverage
+playwright-report
+test-results
+
+# Supabase local temp state
+supabase/.temp
+.supabase
 
 # Editor & OS
 .vscode/*

@@ -11,6 +11,8 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useFoodos } from '../../state/FoodosContext';
+import { useAuthorization } from '../../state/AuthorizationContext';
+import { ROLE_DEFINITIONS } from '../../services/auth/authorizationService';
 import { computeDashboardMetrics } from '../../services/dashboardAnalytics';
 import type { DatePreset } from '../../types/domain';
 import {
@@ -55,6 +57,76 @@ export function DashboardPage() {
     scopedIngredients,
     scopedActivities,
   } = useFoodos();
+  const { getPermissionsForScope, getRoleForScope } = useAuthorization();
+
+  const branchScope = selectedBranch ? selectedBranch.id : null;
+  const effectivePerms = getPermissionsForScope(selectedBusiness.id, branchScope);
+  const activeRoleCode = getRoleForScope(selectedBusiness.id, branchScope);
+  const canViewAnalytics = effectivePerms.has('analytics.read');
+
+  if (!canViewAnalytics) {
+    const roleLabel = activeRoleCode
+      ? ROLE_DEFINITIONS[activeRoleCode].name
+      : 'Team Member';
+
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Operations Workspace"
+          subtitle={`${selectedBusiness.name} · ${
+            selectedBranch ? `${selectedBranch.name} (${selectedBranch.code})` : 'Assigned Branches'
+          }`}
+          demoBadgeLabel={`Role: ${roleLabel}`}
+        />
+
+        <Card className="p-6 max-w-2xl space-y-4">
+          <div>
+            <h2 className="text-[15px] font-semibold text-[var(--color-text)]">
+              Quick Operational Launchpad
+            </h2>
+            <p className="text-xs text-[var(--color-text-muted)] mt-1">
+              Executive financial KPIs require <code className="font-mono">analytics.read</code> permission. Use your authorized station tools below.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            {effectivePerms.has('pos.operate') && (
+              <Link to="/pos">
+                <Button variant="primary" size="md">
+                  <CreditCard className="h-4 w-4" />
+                  Open POS Terminal
+                </Button>
+              </Link>
+            )}
+            {effectivePerms.has('orders.read') && (
+              <Link to="/orders">
+                <Button variant="secondary" size="md">
+                  <ShoppingBag className="h-4 w-4" />
+                  View Orders
+                </Button>
+              </Link>
+            )}
+            {effectivePerms.has('kds.read') && (
+              <Link to="/kds">
+                <Button variant="secondary" size="md">
+                  <ChefHat className="h-4 w-4" />
+                  Kitchen Display System
+                </Button>
+              </Link>
+            )}
+            {effectivePerms.has('inventory.read') && (
+              <Link to="/ingredients">
+                <Button variant="secondary" size="md">
+                  <Package className="h-4 w-4" />
+                  Ingredients &amp; Stock
+                </Button>
+              </Link>
+            )}
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   const metrics = computeDashboardMetrics({
     branchIds: activeBranchIds,

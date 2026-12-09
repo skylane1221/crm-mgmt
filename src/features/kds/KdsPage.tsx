@@ -11,6 +11,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useFoodos } from '../../state/FoodosContext';
+import { useAuthorization } from '../../state/AuthorizationContext';
 import type { KitchenStation, KitchenStatus, Order } from '../../types/domain';
 import { formatElapsedTimer, formatTimeShort } from '../../utils/format';
 import { SidebarNav } from '../../layouts/SidebarNav';
@@ -37,11 +38,29 @@ export function KdsPage() {
   const {
     selectedBusiness,
     businessBranches,
+    selectedBranch,
     selectedBranchId,
     setSelectedBranchId,
     scopedOrders,
     updateOrderKitchenStatus,
   } = useFoodos();
+  const { hasPermission } = useAuthorization();
+
+  const branchScope = selectedBranch ? selectedBranch.id : null;
+  const canUpdateKitchen = hasPermission(
+    selectedBusiness.id,
+    branchScope,
+    'kds.update',
+  );
+  const canOpenPos = hasPermission(
+    selectedBusiness.id,
+    branchScope,
+    'pos.operate',
+  );
+  const effectiveKdsBranchSelect =
+    selectedBranchId === 'all' && businessBranches.length > 1
+      ? 'all'
+      : selectedBranch?.id ?? businessBranches[0]?.id ?? '';
 
   const [navOpen, setNavOpen] = useState(false);
   const [stationFilter, setStationFilter] = useState<
@@ -237,86 +256,88 @@ export function KdsPage() {
         </div>
 
         {/* Status Transition Actions */}
-        <div
-          className="px-4 py-3 border-t flex items-center gap-2"
-          style={{
-            borderColor: 'var(--kds-border)',
-            backgroundColor: 'var(--kds-surface-elevated)',
-          }}
-        >
-          {order.kitchenStatus === 'New' && (
-            <button
-              type="button"
-              onClick={() => updateOrderKitchenStatus(order.id, 'Preparing')}
-              className="flex-1 h-10 rounded-[6px] text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
-              style={{
-                backgroundColor: '#D9A441',
-                color: '#18201B',
-              }}
-            >
-              Start Preparing
-            </button>
-          )}
-
-          {order.kitchenStatus === 'Preparing' && (
-            <>
+        {canUpdateKitchen && (
+          <div
+            className="px-4 py-3 border-t flex items-center gap-2"
+            style={{
+              borderColor: 'var(--kds-border)',
+              backgroundColor: 'var(--kds-surface-elevated)',
+            }}
+          >
+            {order.kitchenStatus === 'New' && (
               <button
                 type="button"
-                title="Move back to New"
-                aria-label={`Move ${order.orderNumber} back to New`}
-                onClick={() => updateOrderKitchenStatus(order.id, 'New')}
-                className="h-10 px-3 rounded-[6px] border text-xs font-medium cursor-pointer"
-                style={{
-                  borderColor: 'var(--kds-border)',
-                  color: 'var(--kds-text-muted)',
-                }}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => updateOrderKitchenStatus(order.id, 'Ready')}
+                onClick={() => updateOrderKitchenStatus(order.id, 'Preparing')}
                 className="flex-1 h-10 rounded-[6px] text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
                 style={{
-                  backgroundColor: '#4FA374',
-                  color: '#0E1511',
+                  backgroundColor: '#D9A441',
+                  color: '#18201B',
                 }}
               >
-                Mark Ready
+                Start Preparing
               </button>
-            </>
-          )}
+            )}
 
-          {order.kitchenStatus === 'Ready' && (
-            <>
-              <button
-                type="button"
-                title="Move back to Preparing"
-                aria-label={`Move ${order.orderNumber} back to Preparing`}
-                onClick={() => updateOrderKitchenStatus(order.id, 'Preparing')}
-                className="h-10 px-3 rounded-[6px] border text-xs font-medium cursor-pointer"
-                style={{
-                  borderColor: 'var(--kds-border)',
-                  color: 'var(--kds-text-muted)',
-                }}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => updateOrderKitchenStatus(order.id, 'Completed')}
-                className="flex-1 h-10 rounded-[6px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
-                style={{
-                  backgroundColor: '#315B45',
-                  color: '#FFFFFF',
-                }}
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                Bump / Complete
-              </button>
-            </>
-          )}
-        </div>
+            {order.kitchenStatus === 'Preparing' && (
+              <>
+                <button
+                  type="button"
+                  title="Move back to New"
+                  aria-label={`Move ${order.orderNumber} back to New`}
+                  onClick={() => updateOrderKitchenStatus(order.id, 'New')}
+                  className="h-10 px-3 rounded-[6px] border text-xs font-medium cursor-pointer"
+                  style={{
+                    borderColor: 'var(--kds-border)',
+                    color: 'var(--kds-text-muted)',
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateOrderKitchenStatus(order.id, 'Ready')}
+                  className="flex-1 h-10 rounded-[6px] text-xs font-semibold cursor-pointer transition-opacity hover:opacity-90"
+                  style={{
+                    backgroundColor: '#4FA374',
+                    color: '#0E1511',
+                  }}
+                >
+                  Mark Ready
+                </button>
+              </>
+            )}
+
+            {order.kitchenStatus === 'Ready' && (
+              <>
+                <button
+                  type="button"
+                  title="Move back to Preparing"
+                  aria-label={`Move ${order.orderNumber} back to Preparing`}
+                  onClick={() => updateOrderKitchenStatus(order.id, 'Preparing')}
+                  className="h-10 px-3 rounded-[6px] border text-xs font-medium cursor-pointer"
+                  style={{
+                    borderColor: 'var(--kds-border)',
+                    color: 'var(--kds-text-muted)',
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateOrderKitchenStatus(order.id, 'Completed')}
+                  className="flex-1 h-10 rounded-[6px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
+                  style={{
+                    backgroundColor: '#315B45',
+                    color: '#FFFFFF',
+                  }}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Bump / Complete
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </article>
     );
   };
@@ -432,7 +453,7 @@ export function KdsPage() {
 
           <select
             aria-label="Filter KDS by branch"
-            value={selectedBranchId}
+            value={effectiveKdsBranchSelect}
             onChange={(e) => setSelectedBranchId(e.target.value)}
             className="h-8.5 px-2.5 rounded-[6px] border text-xs font-medium"
             style={{
@@ -441,7 +462,9 @@ export function KdsPage() {
               color: 'var(--kds-text)',
             }}
           >
-            <option value="all">All Outlets</option>
+            {businessBranches.length > 1 && (
+              <option value="all">All Outlets</option>
+            )}
             {businessBranches.map((br) => (
               <option key={br.id} value={br.id}>
                 {br.name} ({br.code})
@@ -449,17 +472,19 @@ export function KdsPage() {
             ))}
           </select>
 
-          <Link
-            to="/pos"
-            className="h-8.5 px-3 rounded-[6px] text-xs font-semibold inline-flex items-center gap-1.5"
-            style={{
-              backgroundColor: '#315B45',
-              color: '#FFFFFF',
-            }}
-          >
-            <CreditCard className="h-3.5 w-3.5" />
-            POS
-          </Link>
+          {canOpenPos && (
+            <Link
+              to="/pos"
+              className="h-8.5 px-3 rounded-[6px] text-xs font-semibold inline-flex items-center gap-1.5"
+              style={{
+                backgroundColor: '#315B45',
+                color: '#FFFFFF',
+              }}
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              POS
+            </Link>
+          )}
         </div>
       </header>
 

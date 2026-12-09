@@ -2,6 +2,7 @@ import { NavLink } from 'react-router-dom';
 import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { SIDEBAR_SECTIONS } from './navigationConfig';
 import { useFoodos } from '../state/FoodosContext';
+import { useAuthorization } from '../state/AuthorizationContext';
 
 interface SidebarNavProps {
   collapsed: boolean;
@@ -16,7 +17,22 @@ export function SidebarNav({
   mobileOpen,
   onCloseMobile,
 }: SidebarNavProps) {
-  const { scopedOrders, scopedIngredients } = useFoodos();
+  const { selectedBusiness, selectedBranch, scopedOrders, scopedIngredients } =
+    useFoodos();
+  const { getPermissionsForScope } = useAuthorization();
+
+  const effectivePerms = getPermissionsForScope(
+    selectedBusiness.id,
+    selectedBranch ? selectedBranch.id : null,
+  );
+
+  const visibleSections = SIDEBAR_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter(
+      (item) =>
+        !item.requiredPermission || effectivePerms.has(item.requiredPermission),
+    ),
+  })).filter((section) => section.items.length > 0);
 
   const activeKitchenCount = scopedOrders.filter(
     (o) =>
@@ -96,7 +112,7 @@ export function SidebarNav({
         aria-label="Primary Sidebar Navigation"
         className="flex-1 overflow-y-auto py-3 px-2 space-y-4"
       >
-        {SIDEBAR_SECTIONS.map((section) => (
+        {visibleSections.map((section) => (
           <div key={section.title}>
             {!isCollapsed ? (
               <div className="px-2.5 mb-1.5 text-[10px] font-semibold tracking-[0.06em] text-[var(--color-text-muted)] uppercase">

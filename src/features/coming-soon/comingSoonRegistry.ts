@@ -9,7 +9,6 @@ import {
   Plug,
   Receipt,
   Settings,
-  ShieldCheck,
   SlidersHorizontal,
   Store,
   Truck,
@@ -212,19 +211,6 @@ export const COMING_SOON_MODULES: Record<string, ComingSoonModuleConfig> = {
       'Outlet operating hours & holidays',
     ],
     relatedActiveRoute: { label: 'Open Menu Management', to: '/menu' },
-  },
-  'users-permissions': {
-    title: 'Users & Permissions',
-    section: 'Administration',
-    description:
-      'Role-Based Access Control (RBAC) governing backoffice, POS discount overrides, inventory adjustments, and multi-branch visibility.',
-    icon: ShieldCheck,
-    plannedScope: [
-      'Granular role permission matrices',
-      'Outlet-scoped access assignments',
-      'Void, refund & discount PIN controls',
-      'Audit trail of sensitive actions',
-    ],
   },
   integrations: {
     title: 'Integrations',

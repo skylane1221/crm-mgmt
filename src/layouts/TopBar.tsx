@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Bell,
@@ -7,6 +7,8 @@ import {
   Calendar,
   ChevronDown,
   Info,
+  LogIn,
+  LogOut,
   MapPin,
   Menu,
   RotateCcw,
@@ -14,7 +16,10 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react';
+import { useAuth } from '../state/AuthContext';
+import { useAuthorization } from '../state/AuthorizationContext';
 import { useFoodos } from '../state/FoodosContext';
+import { ROLE_DEFINITIONS } from '../services/auth/authorizationService';
 import { getDateRangeLabel } from '../services/dashboardAnalytics';
 import type { DatePreset } from '../types/domain';
 import { formatRelativeTime } from '../utils/format';
@@ -32,10 +37,20 @@ export function TopBar({
 }: {
   onOpenMobileMenu: () => void;
 }) {
+  const navigate = useNavigate();
+  const { status: authStatus, authMode, profile, signOut } = useAuth();
+  const {
+    getRoleForScope,
+    hasPermission,
+    demoSimulatedRole,
+    demoScopedBranchId,
+    setDemoSimulation,
+  } = useAuthorization();
   const {
     businesses,
     businessBranches,
     selectedBusiness,
+    selectedBranch,
     selectedBranchId,
     dateFilter,
     notifications,
@@ -47,6 +62,26 @@ export function TopBar({
     markAllNotificationsRead,
     resetDemoData,
   } = useFoodos();
+
+  const branchScope = selectedBranch ? selectedBranch.id : null;
+  const activeRoleCode = getRoleForScope(selectedBusiness.id, branchScope);
+  const activeRoleName = activeRoleCode
+    ? ROLE_DEFINITIONS[activeRoleCode].name
+    : 'Member';
+  const canManageBusiness = hasPermission(
+    selectedBusiness.id,
+    branchScope,
+    'business.manage',
+  );
+  const canManageMembers = hasPermission(
+    selectedBusiness.id,
+    branchScope,
+    'members.manage',
+  );
+  const effectiveBranchSelectValue =
+    selectedBranchId === 'all' && businessBranches.length > 1
+      ? 'all'
+      : selectedBranch?.id ?? businessBranches[0]?.id ?? '';
 
   const [openMenu, setOpenMenu] = useState<
     'date' | 'notifications' | 'profile' | null
@@ -111,13 +146,15 @@ export function TopBar({
             <MapPin className="h-3.5 w-3.5 text-[var(--color-text-muted)] absolute left-2.5 pointer-events-none" />
             <select
               aria-label="Select branch"
-              value={selectedBranchId}
+              value={effectiveBranchSelectValue}
               onChange={(e) => setSelectedBranchId(e.target.value)}
               className="h-8.5 pl-8 pr-7 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-medium text-[var(--color-text)] hover:border-[var(--color-border-strong)] cursor-pointer max-w-[190px] truncate"
             >
-              <option value="all">
-                All Branches ({businessBranches.length})
-              </option>
+              {businessBranches.length > 1 && (
+                <option value="all">
+                  All Branches ({businessBranches.length})
+                </option>
+              )}
               {businessBranches.map((br) => (
                 <option key={br.id} value={br.id}>
                   {br.name} ({br.code})
@@ -315,81 +352,173 @@ export function TopBar({
 
         {/* User profile dropdown */}
         <div className="relative">
-          <button
-            type="button"
-            onClick={() =>
-              setOpenMenu((prev) => (prev === 'profile' ? null : 'profile'))
-            }
-            aria-label="User profile menu"
-            aria-expanded={openMenu === 'profile'}
-            className="h-8.5 pl-1.5 pr-2 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-subtle)] inline-flex items-center gap-2 cursor-pointer"
-          >
-            <span className="h-6 w-6 rounded-[5px] bg-[var(--color-primary-soft)] text-[var(--color-primary)] text-[11px] font-semibold flex items-center justify-center">
-              AS
-            </span>
-            <span className="hidden md:block text-left leading-tight">
-              <span className="block text-xs font-medium text-[var(--color-text)]">
-                Aarav Sharma
-              </span>
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
-          </button>
+          {(() => {
+            const displayName =
+              authStatus === 'authenticated' && profile
+                ? profile.fullName
+                : 'Aarav Sharma';
+            const displaySubtitle =
+              authStatus === 'authenticated' && profile
+                ? profile.email
+                : 'Operations Lead · Demo Session';
+            const initials = displayName
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((part) => part[0]?.toUpperCase() ?? '')
+              .join('') || 'FO';
 
-          {openMenu === 'profile' && (
-            <div className="absolute right-0 mt-1.5 w-64 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-md)] z-40 overflow-hidden">
-              <div className="px-3.5 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)]">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-[6px] bg-[var(--color-primary)] text-white flex items-center justify-center text-xs font-semibold">
-                    <User className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[var(--color-text)] truncate">
-                      Aarav Sharma
-                    </div>
-                    <div className="text-[11px] text-[var(--color-text-muted)] truncate">
-                      Operations Lead · Demo Session
-                    </div>
-                  </div>
-                </div>
-                <div className="mt-2 text-[10px] text-[var(--color-text-muted)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[4px] px-2 py-1">
-                  Frontend Phase 1 · Authentication deferred to Phase 2
-                </div>
-              </div>
-
-              <div className="p-1.5 space-y-0.5">
-                <Link
-                  to="/settings"
-                  onClick={() => setOpenMenu(null)}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-[5px] text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-subtle)]"
-                >
-                  <Settings className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
-                  <span>Workspace Settings</span>
-                </Link>
-                <Link
-                  to="/users-permissions"
-                  onClick={() => setOpenMenu(null)}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-[5px] text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-subtle)]"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
-                  <span>Users &amp; Permissions</span>
-                </Link>
-              </div>
-
-              <div className="border-t border-[var(--color-border)] p-1.5">
+            return (
+              <>
                 <button
                   type="button"
-                  onClick={() => {
-                    resetDemoData();
-                    setOpenMenu(null);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[5px] text-xs font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)] cursor-pointer"
+                  onClick={() =>
+                    setOpenMenu((prev) =>
+                      prev === 'profile' ? null : 'profile',
+                    )
+                  }
+                  aria-label="User profile menu"
+                  aria-expanded={openMenu === 'profile'}
+                  className="h-8.5 pl-1.5 pr-2 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-subtle)] inline-flex items-center gap-2 cursor-pointer"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>Reset Demo Sample Data</span>
+                  <span className="h-6 w-6 rounded-[5px] bg-[var(--color-primary-soft)] text-[var(--color-primary)] text-[11px] font-semibold flex items-center justify-center">
+                    {initials}
+                  </span>
+                  <span className="hidden md:block text-left leading-tight">
+                    <span className="block text-xs font-medium text-[var(--color-text)] max-w-[130px] truncate">
+                      {displayName}
+                    </span>
+                  </span>
+                  <ChevronDown className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
                 </button>
-              </div>
-            </div>
-          )}
+
+                {openMenu === 'profile' && (
+                  <div className="absolute right-0 mt-1.5 w-64 rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-md)] z-40 overflow-hidden">
+                    <div className="px-3.5 py-3 border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)]">
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-8 w-8 rounded-[6px] bg-[var(--color-primary)] text-white flex items-center justify-center text-xs font-semibold shrink-0">
+                          <User className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[var(--color-text)] truncate">
+                            {displayName}
+                          </div>
+                          <div className="text-[11px] text-[var(--color-text-muted)] truncate">
+                            {displaySubtitle}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="mt-2 text-[10px] text-[var(--color-text-muted)] bg-[var(--color-surface)] border border-[var(--color-border)] rounded-[4px] px-2 py-1">
+                        {authStatus === 'authenticated'
+                          ? `Supabase Auth · Role: ${activeRoleName}`
+                          : `Demo Role: ${activeRoleName}`}
+                      </div>
+                    </div>
+
+                    <div className="p-1.5 space-y-0.5">
+                      {canManageBusiness && (
+                        <Link
+                          to="/settings"
+                          onClick={() => setOpenMenu(null)}
+                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-[5px] text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-subtle)]"
+                        >
+                          <Settings className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
+                          <span>Workspace Settings</span>
+                        </Link>
+                      )}
+                      {canManageMembers && (
+                        <Link
+                          to="/users-permissions"
+                          onClick={() => setOpenMenu(null)}
+                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-[5px] text-xs text-[var(--color-text)] hover:bg-[var(--color-surface-subtle)]"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
+                          <span>Users &amp; Permissions</span>
+                        </Link>
+                      )}
+                      {authMode === 'demo' && (
+                        <div className="px-2.5 py-2 space-y-1.5 border-t border-[var(--color-border)] mt-1">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
+                            Demo Role Scope
+                          </div>
+                          <select
+                            aria-label="Switch demo role"
+                            value={demoSimulatedRole}
+                            onChange={(e) =>
+                              setDemoSimulation(
+                                e.target.value as typeof demoSimulatedRole,
+                                demoScopedBranchId,
+                              )
+                            }
+                            className="w-full h-7.5 px-2 rounded-[5px] border border-[var(--color-border-strong)] bg-[var(--color-surface)] text-[11px]"
+                          >
+                            {Object.values(ROLE_DEFINITIONS).map((r) => (
+                              <option key={r.code} value={r.code}>
+                                {r.name}
+                              </option>
+                            ))}
+                          </select>
+                          {demoSimulatedRole !== 'owner' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDemoSimulation('owner', 'all');
+                                setOpenMenu(null);
+                              }}
+                              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-[5px] text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)] cursor-pointer"
+                            >
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              <span>Restore Demo Role to Owner</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {authStatus !== 'authenticated' && (
+                        <Link
+                          to="/auth/sign-in"
+                          onClick={() => setOpenMenu(null)}
+                          className="flex items-center gap-2 px-2.5 py-1.5 rounded-[5px] text-xs font-medium text-[var(--color-primary)] hover:bg-[var(--color-primary-soft)]"
+                        >
+                          <LogIn className="h-3.5 w-3.5" />
+                          <span>Sign In / Auth Setup</span>
+                        </Link>
+                      )}
+                    </div>
+
+                    <div className="border-t border-[var(--color-border)] p-1.5 space-y-0.5">
+                      {authMode === 'demo' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetDemoData();
+                            setOpenMenu(null);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[5px] text-xs font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)] cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>Reset Demo Sample Data</span>
+                        </button>
+                      )}
+                      {authStatus === 'authenticated' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setOpenMenu(null);
+                            await signOut();
+                            navigate('/auth/sign-in', { replace: true });
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[5px] text-xs font-medium text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)] cursor-pointer"
+                        >
+                          <LogOut className="h-3.5 w-3.5" />
+                          <span>Sign Out</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       </div>
       </div>
@@ -399,13 +528,15 @@ export function TopBar({
         <MapPin className="h-3.5 w-3.5 text-[var(--color-text-muted)] shrink-0" />
         <select
           aria-label="Select branch mobile"
-          value={selectedBranchId}
+          value={effectiveBranchSelectValue}
           onChange={(e) => setSelectedBranchId(e.target.value)}
           className="flex-1 h-7.5 px-2 rounded-[5px] border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-medium text-[var(--color-text)]"
         >
-          <option value="all">
-            All Branches ({businessBranches.length})
-          </option>
+          {businessBranches.length > 1 && (
+            <option value="all">
+              All Branches ({businessBranches.length})
+            </option>
+          )}
           {businessBranches.map((br) => (
             <option key={br.id} value={br.id}>
               {br.name} ({br.code})

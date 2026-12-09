@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useFoodos } from '../../state/FoodosContext';
+import { useAuthorization } from '../../state/AuthorizationContext';
 import type { Ingredient } from '../../types/domain';
 import {
   formatINR,
@@ -32,6 +33,12 @@ export function StockOverviewPage() {
     scopedIngredients,
     scopedStockAdjustments,
   } = useFoodos();
+  const { hasPermission } = useAuthorization();
+  const canAdjustStock = hasPermission(
+    selectedBusiness.id,
+    selectedBranch?.id ?? null,
+    'inventory.adjust',
+  );
 
   const [addOpen, setAddOpen] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState<Ingredient | null>(null);
@@ -109,14 +116,16 @@ export function StockOverviewPage() {
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </Link>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setAddOpen(true)}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Ingredient
-            </Button>
+            {canAdjustStock && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setAddOpen(true)}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Ingredient
+              </Button>
+            )}
           </div>
         }
       />
@@ -239,14 +248,20 @@ export function StockOverviewPage() {
                         <StockStatusBadge status={getIngredientStatus(ing)} />
                       </td>
                       <td className="py-2.5 px-4 text-right">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setAdjustTarget(ing)}
-                        >
-                          <SlidersHorizontal className="h-3.5 w-3.5" />
-                          Adjust
-                        </Button>
+                        {canAdjustStock ? (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setAdjustTarget(ing)}
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            Adjust
+                          </Button>
+                        ) : (
+                          <span className="text-[11px] text-[var(--color-text-muted)]">
+                            Read-only
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))}

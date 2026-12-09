@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useFoodos } from '../../state/FoodosContext';
+import { useAuthorization } from '../../state/AuthorizationContext';
 import type { Order, OrderType, PosCartItem, Product } from '../../types/domain';
 import {
   computeCartItemUnitTotal,
@@ -36,6 +37,12 @@ export function PosPage() {
     businessProducts,
     placeDemoOrder,
   } = useFoodos();
+  const { hasPermission } = useAuthorization();
+  const canViewKds = hasPermission(
+    selectedBusiness.id,
+    operationalBranch.id,
+    'kds.read',
+  );
 
   const [navOpen, setNavOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('All Items');
@@ -246,12 +253,14 @@ export function PosPage() {
             ))}
           </select>
 
-          <Link to="/kds">
-            <Button variant="secondary" size="sm">
-              <ChefHat className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">KDS</span>
-            </Button>
-          </Link>
+          {canViewKds && (
+            <Link to="/kds">
+              <Button variant="secondary" size="sm">
+                <ChefHat className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">KDS</span>
+              </Button>
+            </Link>
+          )}
         </div>
       </header>
 
