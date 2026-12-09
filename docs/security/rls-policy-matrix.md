@@ -1,6 +1,6 @@
 # FOODOS — Row Level Security (RLS) Policy Matrix
 
-All policies live in [`supabase/migrations/20261205000600_rls_policies.sql`](../../supabase/migrations/20261205000600_rls_policies.sql). Default posture: **RLS enabled on every table (`DENY ALL` unless explicitly granted)**.
+All policies live in [`supabase/migrations/20261205000600_rls_policies.sql`](../../supabase/migrations/20261205000600_rls_policies.sql) and [`supabase/migrations/20261209000800_rbac_rls_hardening.sql`](../../supabase/migrations/20261209000800_rbac_rls_hardening.sql). Default posture: **RLS enabled on every table (`DENY ALL` unless explicitly granted)**.
 
 | Table | `SELECT` | `INSERT` | `UPDATE` | `DELETE` | Isolation Scope |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -11,8 +11,8 @@ All policies live in [`supabase/migrations/20261205000600_rls_policies.sql`](../
 | `branch_memberships` | Self or `owner` / `admin` | `owner` / `admin` | `owner` / `admin` | `owner` / `admin` | `business_id`, `branch_id` |
 | `categories`, `products`, `product_variants`, `modifier_groups`, `product_modifiers` | `is_business_member(business_id)` | `owner` / `admin` | `owner` / `admin` | `owner` / `admin` | `business_id` |
 | `product_availability` | `is_branch_member` | `menu.write` permission | `menu.write` permission | `menu.write` permission | `business_id`, `branch_id` |
-| `orders` | `is_branch_member` | Phase 5 RPC (`pos.operate`) | `kds.update` / `orders.cancel` (tighten to RPC in Phase 3/5) | None (cancel via status) | `business_id`, `branch_id` |
-| `order_items`, `order_item_modifiers`, `order_status_history` | Branch / Business member | Phase 5 RPC | Phase 5/6 RPC | None | `business_id`, `branch_id` |
+| `orders` | `is_branch_member` | Phase 5 RPC (`pos.operate`) | Blocked for direct clients; use audited `transition_order_kitchen_status` RPC | None (cancel via status) | `business_id`, `branch_id` |
+| `order_items`, `order_item_modifiers`, `order_status_history` | `is_branch_member` (via parent order item for modifiers) | Phase 5 RPC | Phase 5/6 RPC | None | `business_id`, `branch_id` |
 | `payments`, `refunds` | `is_branch_member` | Phase 5 RPC | Phase 5 RPC | None | `business_id`, `branch_id` |
 | `payment_transactions` | `owner` / `admin` | Backend RPC / Webhook Edge Fn | None | None | `business_id` |
 | `ingredients`, `recipes`, `recipe_items`, `suppliers`, `customers` | `is_business_member` | `owner` / `admin` | `owner` / `admin` | `owner` / `admin` | `business_id` |
