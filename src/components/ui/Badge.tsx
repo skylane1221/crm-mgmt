@@ -113,7 +113,11 @@ export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
       return <Badge tone="success">Paid</Badge>;
     case 'Pending':
       return <Badge tone="warning">Pending</Badge>;
+    case 'Partially_Paid':
+      return <Badge tone="warning" dot>Part Refunded</Badge>;
     case 'Refunded':
       return <Badge tone="neutral">Refunded</Badge>;
+    case 'Failed':
+      return <Badge tone="danger" dot>Failed</Badge>;
   }
 }

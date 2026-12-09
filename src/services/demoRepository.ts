@@ -5,7 +5,9 @@ import {
   SEED_INGREDIENTS,
   SEED_ORDERS,
   SEED_PRODUCTS,
+  SEED_RECIPES,
   SEED_STOCK_ADJUSTMENTS,
+  SEED_STOCK_MOVEMENTS,
 } from '../data/seedData';
 import type {
   ActivityEvent,
@@ -15,9 +17,12 @@ import type {
   Ingredient,
   Order,
   Product,
+  Recipe,
   StockAdjustment,
+  StockMovement,
 } from '../types/domain';
 import { shiftLocalDate, toLocalISODate } from '../utils/format';
+import { broadcastDemoStateChange } from './realtime/kdsRealtimeService';
 
 const STORAGE_KEY = 'foodos_phase1_demo_state_v1';
 const SCHEMA_VERSION = 1;
@@ -28,9 +33,12 @@ export interface PersistedDemoSnapshot {
   selectedBranchId: string;
   sidebarCollapsed: boolean;
   dateFilter: DateFilterState;
+  businesses?: Business[];
   products: Product[];
   ingredients: Ingredient[];
   stockAdjustments: StockAdjustment[];
+  stockMovements: StockMovement[];
+  recipes: Recipe[];
   orders: Order[];
   activities: ActivityEvent[];
   readNotificationIds: string[];
@@ -52,23 +60,21 @@ export function createInitialSnapshot(): PersistedDemoSnapshot {
       customStart: shiftLocalDate(-6),
       customEnd: toLocalISODate(new Date()),
     },
+    businesses: SEED_BUSINESSES,
     products: SEED_PRODUCTS,
     ingredients: SEED_INGREDIENTS,
     stockAdjustments: SEED_STOCK_ADJUSTMENTS,
+    stockMovements: SEED_STOCK_MOVEMENTS,
+    recipes: SEED_RECIPES,
     orders: SEED_ORDERS,
     activities: SEED_ACTIVITIES,
     readNotificationIds: [],
   };
 }
 
-/**
- * Clean Phase 1 persistence layer.
- * In Phase 2, methods here can be replaced with async Supabase / API calls
- * without changing UI components.
- */
 export const demoRepository = {
   getBusinesses(): Business[] {
-    return SEED_BUSINESSES;
+    return this.loadSnapshot().businesses ?? SEED_BUSINESSES;
   },
 
   getBranches(): Branch[] {
@@ -103,6 +109,15 @@ export const demoRepository = {
         stockAdjustments: Array.isArray(parsed.stockAdjustments)
           ? parsed.stockAdjustments
           : fallback.stockAdjustments,
+        stockMovements: Array.isArray(parsed.stockMovements)
+          ? parsed.stockMovements
+          : fallback.stockMovements,
+        recipes: Array.isArray(parsed.recipes)
+          ? parsed.recipes
+          : fallback.recipes,
+        businesses: Array.isArray(parsed.businesses)
+          ? parsed.businesses
+          : fallback.businesses,
         activities: Array.isArray(parsed.activities)
           ? parsed.activities
           : fallback.activities,
@@ -119,6 +134,7 @@ export const demoRepository = {
     if (typeof window === 'undefined') return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+      broadcastDemoStateChange('demoRepository');
     } catch {
       // Ignore storage quota errors in demo mode
     }

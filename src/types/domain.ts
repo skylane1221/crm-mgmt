@@ -9,6 +9,7 @@ export interface Business {
   legalName: string;
   gstin: string;
   type: BusinessType;
+  negativeStockAllowed?: boolean;
 }
 
 export interface Branch {
@@ -90,6 +91,7 @@ export type IngredientCategory =
 
 export interface Ingredient {
   id: string;
+  ingredientId?: string;
   branchId: string;
   name: string;
   sku: string;
@@ -103,12 +105,22 @@ export interface Ingredient {
 
 export type StockAdjustmentType = 'add' | 'deduct' | 'set';
 
+export type StockMovementType =
+  | 'purchase_received'
+  | 'sale_consumption'
+  | 'manual_adjustment'
+  | 'waste'
+  | 'transfer'
+  | 'return'
+  | 'stock_correction';
+
 export interface StockAdjustment {
   id: string;
   branchId: string;
   ingredientId: string;
   ingredientName: string;
   type: StockAdjustmentType;
+  movementType?: StockMovementType;
   previousQty: number;
   deltaQty: number;
   newQty: number;
@@ -118,9 +130,73 @@ export interface StockAdjustment {
   timestamp: string;
 }
 
+export interface StockMovement {
+  id: string;
+  businessId: string;
+  branchId: string;
+  ingredientId: string;
+  ingredientName: string;
+  sku: string;
+  movementType: StockMovementType;
+  quantityDelta: number;
+  unit: StockUnit;
+  balanceAfter: number;
+  referenceType?: string;
+  referenceId?: string;
+  notes?: string;
+  actor: string;
+  timestamp: string;
+}
+
+export interface RecipeItem {
+  id: string;
+  ingredientId: string;
+  ingredientName: string;
+  ingredientSku: string;
+  quantity: number;
+  unit: StockUnit;
+  wastagePct: number;
+}
+
+export interface Recipe {
+  id: string;
+  businessId: string;
+  productId: string;
+  productName: string;
+  productSku: string;
+  variantId?: string;
+  variantName?: string;
+  yieldQty: number;
+  notes?: string;
+  items: RecipeItem[];
+  updatedAt: string;
+}
+
 export type OrderType = 'Dine-In' | 'Takeaway' | 'Delivery';
 
-export type PaymentStatus = 'Paid' | 'Pending' | 'Refunded';
+export type OrderLifecycleStatus =
+  | 'open'
+  | 'confirmed'
+  | 'fulfilled'
+  | 'cancelled';
+
+export type FulfillmentStatus =
+  | 'pending'
+  | 'in_prep'
+  | 'ready'
+  | 'served'
+  | 'cancelled';
+
+export type PaymentStatus =
+  | 'Paid'
+  | 'Pending'
+  | 'Partially_Paid'
+  | 'Refunded'
+  | 'Failed';
+
+export type PaymentMethod = 'cash' | 'upi' | 'card' | 'aggregator' | 'demo';
+
+export type DiscountType = 'none' | 'flat' | 'percent';
 
 export type KitchenStatus =
   | 'New'
@@ -128,6 +204,16 @@ export type KitchenStatus =
   | 'Ready'
   | 'Completed'
   | 'Cancelled';
+
+export interface OrderStatusHistoryEntry {
+  id: string;
+  domain: 'order' | 'kitchen' | 'payment' | 'fulfillment';
+  fromStatus?: string;
+  toStatus: string;
+  reason?: string;
+  actorName?: string;
+  timestamp: string;
+}
 
 export interface OrderItemAddon {
   name: string;
@@ -147,6 +233,7 @@ export interface OrderItem {
   variantDelta?: number;
   addons: OrderItemAddon[];
   specialInstructions?: string;
+  itemKitchenStatus?: KitchenStatus;
 }
 
 export interface Order {
@@ -155,6 +242,7 @@ export interface Order {
   businessId: string;
   branchId: string;
   createdAt: string;
+  updatedAt?: string;
   orderType: OrderType;
   channelLabel: string;
   tableOrRef?: string;
@@ -164,8 +252,14 @@ export interface Order {
   taxAmount: number;
   discountAmount: number;
   totalAmount: number;
+  orderStatus?: OrderLifecycleStatus;
+  fulfillmentStatus?: FulfillmentStatus;
   paymentStatus: PaymentStatus;
+  paymentMethod?: PaymentMethod;
   kitchenStatus: KitchenStatus;
+  idempotencyKey?: string;
+  refundedAmount?: number;
+  statusHistory?: OrderStatusHistoryEntry[];
 }
 
 export interface ActivityEvent {

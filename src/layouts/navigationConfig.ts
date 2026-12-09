@@ -112,7 +112,7 @@ export const SIDEBAR_SECTIONS: NavSection[] = [
         label: 'Recipes & Costing',
         path: '/recipes',
         icon: BookOpen,
-        implemented: false,
+        implemented: true,
         requiredPermission: 'inventory.read',
       },
       {

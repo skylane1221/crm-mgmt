@@ -4,83 +4,79 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { demoRepository } from '../services/demoRepository';
+import { getWorkspaceRepositories } from '../services/repositories/repositoryFactory';
 import {
-  demoRepository,
-  type PersistedDemoSnapshot,
-} from '../services/demoRepository';
-import { useAuthorization } from './AuthorizationContext';
+  mergeRealtimeOrderUpdate,
+  subscribeToKdsUpdates,
+  type RealtimeConnectionState,
+  type RealtimeSubscriptionHandle,
+} from '../services/realtime/kdsRealtimeService';
+import type {
+  IngredientCreateInput,
+  OrderCreateInput,
+  ProductUpsertInput,
+  RecipeUpsertInput,
+} from '../services/repositories/interfaces/IWorkspaceRepositories';
+import type { ServiceResult } from '../services/repositories/interfaces/types';
 import type {
   ActivityEvent,
   Branch,
   Business,
   DateFilterState,
   Ingredient,
-  IngredientCategory,
   KitchenStatus,
   NotificationItem,
   Order,
-  OrderType,
+  PaymentMethod,
   PaymentStatus,
-  PosCartItem,
   Product,
+  Recipe,
   StockAdjustment,
   StockAdjustmentType,
-  StockUnit,
+  StockMovement,
+  StockMovementType,
 } from '../types/domain';
-import {
-  computeCartTotals,
-  formatQuantity,
-  getIngredientStatus,
-  getTaxRate,
-} from '../utils/format';
+import { formatQuantity, getIngredientStatus } from '../utils/format';
+import { useAuth } from './AuthContext';
+import { useAuthorization } from './AuthorizationContext';
 
-export interface CreateProductInput {
-  name: string;
-  description: string;
-  category: string;
-  sku: string;
-  price: number;
-  costPrice: number;
-  taxCategory: Product['taxCategory'];
-  available: boolean;
-  station: Product['station'];
-  imageUrl?: string;
-  imagePreset: Product['imagePreset'];
-  variants: Product['variants'];
-  addons: Product['addons'];
-}
+export type CreateProductInput = ProductUpsertInput;
+export type AddIngredientInput = IngredientCreateInput;
+export type PlaceOrderInput = OrderCreateInput;
 
-export interface AddIngredientInput {
-  name: string;
-  sku: string;
-  category: IngredientCategory;
-  quantity: number;
-  unit: StockUnit;
-  reorderThreshold: number;
-  unitCost: number;
-  branchId?: string;
-}
+export type WorkspaceDataStatus = 'loading' | 'ready' | 'error';
 
-export interface PlaceOrderInput {
-  orderType: OrderType;
-  channelLabel: string;
-  tableOrRef?: string;
-  customerName?: string;
-  items: PosCartItem[];
+interface UiPreferences {
+  selectedBusinessId: string;
+  selectedBranchId: string;
+  sidebarCollapsed: boolean;
+  dateFilter: DateFilterState;
+  readNotificationIds: string[];
 }
 
 interface FoodosContextValue {
+  dataMode: 'demo' | 'supabase';
+  dataStatus: WorkspaceDataStatus;
+  dataError: string | null;
+  mutationError: string | null;
+  clearMutationError: () => void;
+  refreshWorkspace: () => Promise<void>;
+  kdsConnectionState: RealtimeConnectionState;
+  lastRealtimeSyncAt: string | null;
+  reconnectKdsRealtime: () => void;
   businesses: Business[];
   allBranches: Branch[];
   businessBranches: Branch[];
   selectedBusiness: Business;
-  selectedBranchId: string; // concrete branchId or 'all'
-  selectedBranch: Branch | null; // null when 'all'
-  activeBranchIds: string[]; // scoped branch IDs for current business + branch filter
-  operationalBranch: Branch; // concrete branch for POS / Adding Ingredient
+  selectedBranchId: string;
+  selectedBranch: Branch | null;
+  activeBranchIds: string[];
+  operationalBranch: Branch;
   dateFilter: DateFilterState;
   sidebarCollapsed: boolean;
   products: Product[];
@@ -89,6 +85,10 @@ interface FoodosContextValue {
   scopedIngredients: Ingredient[];
   stockAdjustments: StockAdjustment[];
   scopedStockAdjustments: StockAdjustment[];
+  stockMovements: StockMovement[];
+  scopedStockMovements: StockMovement[];
+  recipes: Recipe[];
+  businessRecipes: Recipe[];
   orders: Order[];
   scopedOrders: Order[];
   activities: ActivityEvent[];
@@ -101,127 +101,453 @@ interface FoodosContextValue {
   setDateFilter: (filter: DateFilterState) => void;
   toggleSidebarCollapsed: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
-  createProduct: (input: CreateProductInput) => Product;
-  updateProduct: (productId: string, input: CreateProductInput) => void;
-  toggleProductAvailability: (productId: string) => void;
-  addIngredient: (input: AddIngredientInput) => Ingredient;
+  createProduct: (input: CreateProductInput) => Promise<ServiceResult<Product>>;
+  updateProduct: (
+    productId: string,
+    input: CreateProductInput,
+  ) => Promise<ServiceResult<Product>>;
+  toggleProductAvailability: (productId: string) => Promise<ServiceResult<Product>>;
+  addIngredient: (input: AddIngredientInput) => Promise<ServiceResult<Ingredient>>;
   adjustIngredientStock: (params: {
     ingredientId: string;
     type: StockAdjustmentType;
+    movementType?: StockMovementType;
     amount: number;
     reason: string;
-  }) => void;
-  placeDemoOrder: (input: PlaceOrderInput) => Order;
-  updateOrderKitchenStatus: (orderId: string, status: KitchenStatus) => void;
-  updateOrderPaymentStatus: (orderId: string, status: PaymentStatus) => void;
+  }) => Promise<
+    ServiceResult<{ ingredient: Ingredient; adjustment: StockAdjustment }>
+  >;
+  upsertRecipe: (input: RecipeUpsertInput) => Promise<ServiceResult<Recipe>>;
+  deleteRecipe: (recipeId: string) => Promise<ServiceResult<{ id: string }>>;
+  setNegativeStockPolicy: (allowNegativeStock: boolean) => Promise<ServiceResult<Business>>;
+  placeDemoOrder: (input: PlaceOrderInput) => Promise<ServiceResult<Order>>;
+  updateOrderKitchenStatus: (
+    orderId: string,
+    status: KitchenStatus,
+    reason?: string,
+  ) => Promise<ServiceResult<Order>>;
+  updateOrderItemKitchenStatus: (
+    orderId: string,
+    orderItemId: string,
+    status: KitchenStatus,
+  ) => Promise<ServiceResult<Order>>;
+  cancelOrder: (orderId: string, reason: string) => Promise<ServiceResult<Order>>;
+  refundOrder: (
+    orderId: string,
+    amount: number,
+    reason: string,
+  ) => Promise<ServiceResult<Order>>;
+  settleOrderPayment: (
+    orderId: string,
+    paymentMethod: PaymentMethod,
+    providerRef?: string,
+  ) => Promise<ServiceResult<Order>>;
+  updateOrderPaymentStatus: (
+    orderId: string,
+    status: PaymentStatus,
+  ) => Promise<ServiceResult<Order>>;
   markAllNotificationsRead: () => void;
   resetDemoData: () => void;
 }
 
 const FoodosContext = createContext<FoodosContextValue | null>(null);
 
+const FALLBACK_BUSINESS: Business = {
+  id: 'unprovisioned',
+  name: 'FOODOS Workspace',
+  legalName: 'FOODOS Workspace',
+  gstin: '',
+  type: 'Cafe & Bakery',
+};
+
+const FALLBACK_BRANCH: Branch = {
+  id: 'unprovisioned-branch',
+  businessId: 'unprovisioned',
+  name: 'Primary Outlet',
+  code: 'MAIN',
+  city: '',
+  state: '',
+  isPrimary: true,
+};
+
 export function FoodosProvider({ children }: { children: ReactNode }) {
-  const [snapshot, setSnapshot] = useState<PersistedDemoSnapshot>(() =>
-    demoRepository.loadSnapshot(),
-  );
+  const { authMode, status: authStatus, profile } = useAuth();
   const {
     businesses: authorizedBusinesses,
     branches: authorizedAllBranches,
     getAuthorizedBranchesForBusiness,
   } = useAuthorization();
 
-  const businesses = useMemo(
-    () =>
-      authorizedBusinesses.length > 0
-        ? authorizedBusinesses
-        : demoRepository.getBusinesses(),
-    [authorizedBusinesses],
-  );
-  const allBranches = useMemo(
-    () =>
-      authorizedAllBranches.length > 0
-        ? authorizedAllBranches
-        : demoRepository.getBranches(),
-    [authorizedAllBranches],
+  const repos = useMemo(() => getWorkspaceRepositories(authMode), [authMode]);
+
+  const initialDemoSnap = useMemo(
+    () => (authMode === 'demo' ? demoRepository.loadSnapshot() : null),
+    [authMode],
   );
 
+  const [prefs, setPrefs] = useState<UiPreferences>(() => {
+    const base = demoRepository.loadSnapshot();
+    return {
+      selectedBusinessId: base.selectedBusinessId,
+      selectedBranchId: base.selectedBranchId,
+      sidebarCollapsed: base.sidebarCollapsed,
+      dateFilter: base.dateFilter,
+      readNotificationIds: base.readNotificationIds,
+    };
+  });
+
+  const [demoBusinesses, setDemoBusinesses] = useState<Business[]>(
+    () => initialDemoSnap?.businesses ?? demoRepository.getBusinesses(),
+  );
+  const [products, setProducts] = useState<Product[]>(
+    () => initialDemoSnap?.products ?? [],
+  );
+  const [ingredients, setIngredients] = useState<Ingredient[]>(
+    () => initialDemoSnap?.ingredients ?? [],
+  );
+  const [stockAdjustments, setStockAdjustments] = useState<StockAdjustment[]>(
+    () => initialDemoSnap?.stockAdjustments ?? [],
+  );
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>(
+    () => initialDemoSnap?.stockMovements ?? [],
+  );
+  const [recipes, setRecipes] = useState<Recipe[]>(
+    () => initialDemoSnap?.recipes ?? [],
+  );
+  const [orders, setOrders] = useState<Order[]>(
+    () => initialDemoSnap?.orders ?? [],
+  );
+  const [activities, setActivities] = useState<ActivityEvent[]>(
+    () => initialDemoSnap?.activities ?? [],
+  );
+
+  const [manualLoading, setManualLoading] = useState(false);
+  const [loadedScopeKey, setLoadedScopeKey] = useState<string | null>(() =>
+    authMode === 'demo' ? 'demo-initial' : null,
+  );
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const [kdsConnectionState, setKdsConnectionState] =
+    useState<RealtimeConnectionState>(() =>
+      authMode === 'demo' ? 'demo_sync' : 'connecting',
+    );
+  const [lastRealtimeSyncAt, setLastRealtimeSyncAt] = useState<string | null>(
+    null,
+  );
+  const realtimeHandleRef = useRef<RealtimeSubscriptionHandle | null>(null);
+
+  const actorName =
+    authStatus === 'authenticated' && profile
+      ? profile.fullName
+      : 'Aarav Sharma';
+
+  // Persist UI preferences in demo snapshot when in demo mode
   useEffect(() => {
-    demoRepository.saveSnapshot(snapshot);
-  }, [snapshot]);
+    if (authMode !== 'demo') return;
+    const current = demoRepository.loadSnapshot();
+    demoRepository.saveSnapshot({
+      ...current,
+      selectedBusinessId: prefs.selectedBusinessId,
+      selectedBranchId: prefs.selectedBranchId,
+      sidebarCollapsed: prefs.sidebarCollapsed,
+      dateFilter: prefs.dateFilter,
+      readNotificationIds: prefs.readNotificationIds,
+    });
+  }, [authMode, prefs]);
+
+  const businesses = useMemo(() => {
+    if (authorizedBusinesses.length > 0) return authorizedBusinesses;
+    return authMode === 'demo' ? demoBusinesses : [FALLBACK_BUSINESS];
+  }, [authMode, authorizedBusinesses, demoBusinesses]);
+
+  const allBranches = useMemo(() => {
+    if (authorizedAllBranches.length > 0) return authorizedAllBranches;
+    return authMode === 'demo' ? demoRepository.getBranches() : [FALLBACK_BRANCH];
+  }, [authMode, authorizedAllBranches]);
 
   const selectedBusiness = useMemo(
     () =>
-      businesses.find((b) => b.id === snapshot.selectedBusinessId) ??
-      businesses[0],
-    [businesses, snapshot.selectedBusinessId],
+      businesses.find((b) => b.id === prefs.selectedBusinessId) ??
+      businesses[0] ??
+      FALLBACK_BUSINESS,
+    [businesses, prefs.selectedBusinessId],
   );
 
   const businessBranches = useMemo(() => {
     const scoped = getAuthorizedBranchesForBusiness(selectedBusiness.id);
     if (scoped.length > 0) return scoped;
-    return allBranches.filter((b) => b.businessId === selectedBusiness.id);
+    const matched = allBranches.filter(
+      (b) => b.businessId === selectedBusiness.id,
+    );
+    return matched.length > 0 ? matched : [FALLBACK_BRANCH];
   }, [allBranches, getAuthorizedBranchesForBusiness, selectedBusiness.id]);
 
   const selectedBranch = useMemo(() => {
-    if (snapshot.selectedBranchId === 'all' && businessBranches.length > 1) {
+    if (prefs.selectedBranchId === 'all' && businessBranches.length > 1) {
       return null;
     }
     return (
-      businessBranches.find((b) => b.id === snapshot.selectedBranchId) ??
+      businessBranches.find((b) => b.id === prefs.selectedBranchId) ??
       businessBranches[0] ??
       null
     );
-  }, [businessBranches, snapshot.selectedBranchId]);
+  }, [businessBranches, prefs.selectedBranchId]);
 
   const activeBranchIds = useMemo(() => {
-    if (snapshot.selectedBranchId === 'all' && businessBranches.length > 1) {
+    if (prefs.selectedBranchId === 'all' && businessBranches.length > 1) {
       return businessBranches.map((b) => b.id);
     }
-    return selectedBranch ? [selectedBranch.id] : businessBranches.map((b) => b.id);
-  }, [businessBranches, selectedBranch, snapshot.selectedBranchId]);
+    return selectedBranch
+      ? [selectedBranch.id]
+      : businessBranches.map((b) => b.id);
+  }, [businessBranches, prefs.selectedBranchId, selectedBranch]);
 
   const operationalBranch = useMemo(
     () =>
       selectedBranch ??
       businessBranches.find((b) => b.isPrimary) ??
-      businessBranches[0],
+      businessBranches[0] ??
+      FALLBACK_BRANCH,
     [businessBranches, selectedBranch],
   );
 
+  const scopeKey = `${authMode}:${selectedBusiness.id}:${activeBranchIds.join(',')}`;
+
+  const fetchScopeData = useCallback(
+    async (bizId: string, branchIds: string[]) => {
+      const [prodRes, ingRes, adjRes, movRes, recRes, ordRes, actRes] =
+        await Promise.all([
+          repos.menu.listProducts(bizId, { pageSize: 200 }),
+          repos.inventory.listIngredients(bizId, branchIds, { pageSize: 200 }),
+          repos.inventory.listAdjustments(bizId, branchIds, 50),
+          repos.inventory.listMovements(bizId, branchIds, { pageSize: 100 }),
+          repos.inventory.listRecipes(bizId),
+          repos.orders.listOrders(bizId, branchIds, { pageSize: 100 }),
+          repos.activities.listActivities(bizId, branchIds, 30),
+        ]);
+
+      const firstErr =
+        prodRes.error ||
+        ingRes.error ||
+        adjRes.error ||
+        movRes.error ||
+        recRes.error ||
+        ordRes.error ||
+        actRes.error;
+
+      if (firstErr) {
+        return { error: firstErr.message };
+      }
+
+      if (authMode === 'demo') {
+        setDemoBusinesses(demoRepository.getBusinesses());
+      }
+      setProducts(prodRes.data?.items ?? []);
+      setIngredients(ingRes.data?.items ?? []);
+      setStockAdjustments(adjRes.data ?? []);
+      setStockMovements(movRes.data?.items ?? []);
+      setRecipes(recRes.data ?? []);
+      setOrders(ordRes.data?.items ?? []);
+      setActivities(actRes.data ?? []);
+      setLastRealtimeSyncAt(new Date().toISOString());
+      return { error: null };
+    },
+    [authMode, repos],
+  );
+
+  // Synchronize repository state when business, branch scope, or auth status changes
+  useEffect(() => {
+    if (
+      authMode === 'supabase' &&
+      (authStatus !== 'authenticated' ||
+        selectedBusiness.id === FALLBACK_BUSINESS.id)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const sync = async () => {
+      const res = await fetchScopeData(selectedBusiness.id, activeBranchIds);
+      if (cancelled) return;
+      setLoadedScopeKey(scopeKey);
+      setDataError(res.error);
+    };
+    void sync();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeBranchIds,
+    authMode,
+    authStatus,
+    fetchScopeData,
+    scopeKey,
+    selectedBusiness.id,
+  ]);
+
+  // Subscribe to authorized Realtime order/item/availability updates & cross-tab Demo sync
+  useEffect(() => {
+    if (
+      authMode === 'supabase' &&
+      (authStatus !== 'authenticated' ||
+        selectedBusiness.id === FALLBACK_BUSINESS.id)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const branchSnapshot = [...activeBranchIds];
+    const targetBizId = selectedBusiness.id;
+
+    const handle = subscribeToKdsUpdates({
+      mode: authMode,
+      businessId: targetBizId,
+      branchIds: branchSnapshot,
+      onStatusChange: (nextState) => {
+        void Promise.resolve().then(() => {
+          if (!cancelled) {
+            setKdsConnectionState(nextState);
+          }
+        });
+      },
+      onOrderEvent: (orderId) => {
+        void repos.orders.getOrderById(orderId).then((res) => {
+          if (cancelled || res.error || !res.data) return;
+          const hydratedOrder = res.data;
+          setOrders((prev) =>
+            mergeRealtimeOrderUpdate(
+              prev,
+              hydratedOrder,
+              targetBizId,
+              branchSnapshot,
+            ),
+          );
+          setLastRealtimeSyncAt(new Date().toISOString());
+        });
+      },
+      onSyncRequested: () => {
+        void fetchScopeData(targetBizId, branchSnapshot).then((res) => {
+          if (cancelled) return;
+          if (!res.error) {
+            setDataError(null);
+            setLastRealtimeSyncAt(new Date().toISOString());
+          }
+        });
+      },
+    });
+
+    realtimeHandleRef.current = handle;
+
+    return () => {
+      cancelled = true;
+      handle.unsubscribe();
+      if (realtimeHandleRef.current === handle) {
+        realtimeHandleRef.current = null;
+      }
+    };
+  }, [
+    activeBranchIds,
+    authMode,
+    authStatus,
+    fetchScopeData,
+    repos,
+    scopeKey,
+    selectedBusiness.id,
+  ]);
+
+  const reconnectKdsRealtime = useCallback(() => {
+    realtimeHandleRef.current?.reconnect();
+  }, []);
+
+  const refreshWorkspace = useCallback(async () => {
+    if (
+      authMode === 'supabase' &&
+      (authStatus !== 'authenticated' ||
+        selectedBusiness.id === FALLBACK_BUSINESS.id)
+    ) {
+      return;
+    }
+    setManualLoading(true);
+    setDataError(null);
+    const res = await fetchScopeData(selectedBusiness.id, activeBranchIds);
+    setManualLoading(false);
+    setLoadedScopeKey(scopeKey);
+    if (res.error) {
+      setDataError(res.error);
+    }
+  }, [
+    activeBranchIds,
+    authMode,
+    authStatus,
+    fetchScopeData,
+    scopeKey,
+    selectedBusiness.id,
+  ]);
+
+  const isLoadingScope =
+    manualLoading ||
+    (authMode === 'supabase' &&
+      authStatus === 'authenticated' &&
+      selectedBusiness.id !== FALLBACK_BUSINESS.id &&
+      loadedScopeKey !== scopeKey &&
+      !dataError);
+
+  const dataStatus: WorkspaceDataStatus = dataError
+    ? 'error'
+    : isLoadingScope
+      ? 'loading'
+      : 'ready';
+
   const businessProducts = useMemo(
-    () => snapshot.products.filter((p) => p.businessId === selectedBusiness.id),
-    [snapshot.products, selectedBusiness.id],
+    () => products.filter((p) => p.businessId === selectedBusiness.id),
+    [products, selectedBusiness.id],
   );
 
   const scopedIngredients = useMemo(() => {
     const branchSet = new Set(activeBranchIds);
-    return snapshot.ingredients.filter((i) => branchSet.has(i.branchId));
-  }, [snapshot.ingredients, activeBranchIds]);
+    return ingredients.filter((i) => branchSet.has(i.branchId));
+  }, [activeBranchIds, ingredients]);
 
   const scopedStockAdjustments = useMemo(() => {
     const branchSet = new Set(activeBranchIds);
-    return snapshot.stockAdjustments.filter((a) => branchSet.has(a.branchId));
-  }, [snapshot.stockAdjustments, activeBranchIds]);
+    return stockAdjustments.filter((a) => branchSet.has(a.branchId));
+  }, [activeBranchIds, stockAdjustments]);
+
+  const scopedStockMovements = useMemo(() => {
+    const branchSet = new Set(activeBranchIds);
+    return stockMovements
+      .filter((m) => branchSet.has(m.branchId))
+      .sort(
+        (a, b) =>
+          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+      );
+  }, [activeBranchIds, stockMovements]);
+
+  const businessRecipes = useMemo(
+    () => recipes.filter((r) => r.businessId === selectedBusiness.id),
+    [recipes, selectedBusiness.id],
+  );
 
   const scopedOrders = useMemo(() => {
     const branchSet = new Set(activeBranchIds);
-    return snapshot.orders
+    return orders
       .filter((o) => branchSet.has(o.branchId))
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );
-  }, [snapshot.orders, activeBranchIds]);
+  }, [activeBranchIds, orders]);
 
   const scopedActivities = useMemo(() => {
     const branchSet = new Set(activeBranchIds);
-    return snapshot.activities
+    return activities
       .filter((a) => branchSet.has(a.branchId))
       .sort(
         (a, b) =>
           new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
       );
-  }, [snapshot.activities, activeBranchIds]);
+  }, [activeBranchIds, activities]);
 
   const notifications = useMemo<NotificationItem[]>(() => {
     const list: NotificationItem[] = [];
@@ -269,16 +595,20 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
   }, [scopedIngredients, scopedOrders]);
 
   const unreadNotificationCount = useMemo(() => {
-    const readSet = new Set(snapshot.readNotificationIds);
+    const readSet = new Set(prefs.readNotificationIds);
     return notifications.filter((n) => !readSet.has(n.id)).length;
-  }, [notifications, snapshot.readNotificationIds]);
+  }, [notifications, prefs.readNotificationIds]);
 
   const setSelectedBusinessId = useCallback(
     (businessId: string) => {
-      const targetBranches = allBranches.filter((b) => b.businessId === businessId);
+      const targetBranches = allBranches.filter(
+        (b) => b.businessId === businessId,
+      );
       const primary =
-        targetBranches.find((b) => b.isPrimary)?.id ?? targetBranches[0]?.id ?? 'all';
-      setSnapshot((prev) => ({
+        targetBranches.find((b) => b.isPrimary)?.id ??
+        targetBranches[0]?.id ??
+        'all';
+      setPrefs((prev) => ({
         ...prev,
         selectedBusinessId: businessId,
         selectedBranchId: primary,
@@ -288,390 +618,378 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
   );
 
   const setSelectedBranchId = useCallback((branchId: string) => {
-    setSnapshot((prev) => ({
-      ...prev,
-      selectedBranchId: branchId,
-    }));
+    setPrefs((prev) => ({ ...prev, selectedBranchId: branchId }));
   }, []);
 
   const setDateFilter = useCallback((dateFilter: DateFilterState) => {
-    setSnapshot((prev) => ({
-      ...prev,
-      dateFilter,
-    }));
+    setPrefs((prev) => ({ ...prev, dateFilter }));
   }, []);
 
   const toggleSidebarCollapsed = useCallback(() => {
-    setSnapshot((prev) => ({
-      ...prev,
-      sidebarCollapsed: !prev.sidebarCollapsed,
-    }));
+    setPrefs((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
   }, []);
 
   const setSidebarCollapsed = useCallback((collapsed: boolean) => {
-    setSnapshot((prev) => ({
-      ...prev,
-      sidebarCollapsed: collapsed,
-    }));
+    setPrefs((prev) => ({ ...prev, sidebarCollapsed: collapsed }));
+  }, []);
+
+  const clearMutationError = useCallback(() => {
+    setMutationError(null);
   }, []);
 
   const createProduct = useCallback(
-    (input: CreateProductInput): Product => {
-      const now = new Date().toISOString();
-      const newProduct: Product = {
-        ...input,
-        id: `prod-${Date.now()}`,
-        businessId: selectedBusiness.id,
-        updatedAt: now,
-      };
-
-      const activity: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        businessId: selectedBusiness.id,
-        branchId: operationalBranch.id,
-        timestamp: now,
-        category: 'menu',
-        title: `Menu item added: ${newProduct.name}`,
-        detail: `${newProduct.category} · SKU ${newProduct.sku} · ₹${newProduct.price}`,
-        actor: 'Aarav Sharma',
-      };
-
-      setSnapshot((prev) => ({
-        ...prev,
-        products: [newProduct, ...prev.products],
-        activities: [activity, ...prev.activities],
-      }));
-
-      return newProduct;
+    async (input: CreateProductInput) => {
+      setMutationError(null);
+      const res = await repos.menu.createProduct(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        input,
+      );
+      if (res.error || !res.data) {
+        setMutationError(res.error?.message ?? 'Failed to create product.');
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
     },
-    [operationalBranch.id, selectedBusiness.id],
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
   );
 
   const updateProduct = useCallback(
-    (productId: string, input: CreateProductInput) => {
-      const now = new Date().toISOString();
-      setSnapshot((prev) => {
-        const existing = prev.products.find((p) => p.id === productId);
-        if (!existing) return prev;
-
-        const updated: Product = {
-          ...existing,
-          ...input,
-          updatedAt: now,
-        };
-
-        const activity: ActivityEvent = {
-          id: `act-${Date.now()}`,
-          businessId: existing.businessId,
-          branchId: operationalBranch.id,
-          timestamp: now,
-          category: 'menu',
-          title: `Menu item updated: ${updated.name}`,
-          detail: `₹${updated.price} · ${updated.available ? 'Available' : 'Unavailable'}`,
-          actor: 'Aarav Sharma',
-        };
-
-        return {
-          ...prev,
-          products: prev.products.map((p) => (p.id === productId ? updated : p)),
-          activities: [activity, ...prev.activities],
-        };
-      });
+    async (productId: string, input: CreateProductInput) => {
+      setMutationError(null);
+      const res = await repos.menu.updateProduct(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        productId,
+        input,
+      );
+      if (res.error || !res.data) {
+        setMutationError(res.error?.message ?? 'Failed to update product.');
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
     },
-    [operationalBranch.id],
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
   );
 
   const toggleProductAvailability = useCallback(
-    (productId: string) => {
-      const now = new Date().toISOString();
-      setSnapshot((prev) => {
-        const existing = prev.products.find((p) => p.id === productId);
-        if (!existing) return prev;
-        const nextAvailable = !existing.available;
-
-        const activity: ActivityEvent = {
-          id: `act-${Date.now()}`,
-          businessId: existing.businessId,
-          branchId: operationalBranch.id,
-          timestamp: now,
-          category: 'menu',
-          title: `${existing.name} marked ${nextAvailable ? 'Available' : 'Unavailable'}`,
-          detail: `Catalog SKU ${existing.sku}`,
-          actor: 'Aarav Sharma',
-        };
-
-        return {
-          ...prev,
-          products: prev.products.map((p) =>
-            p.id === productId
-              ? { ...p, available: nextAvailable, updatedAt: now }
-              : p,
-          ),
-          activities: [activity, ...prev.activities],
-        };
-      });
+    async (productId: string) => {
+      setMutationError(null);
+      const res = await repos.menu.toggleAvailability(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        productId,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
     },
-    [operationalBranch.id],
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
   );
 
   const addIngredient = useCallback(
-    (input: AddIngredientInput): Ingredient => {
-      const now = new Date().toISOString();
-      const targetBranchId = input.branchId ?? operationalBranch.id;
-      const newIngredient: Ingredient = {
-        id: `ing-${Date.now()}`,
-        branchId: targetBranchId,
-        name: input.name,
-        sku: input.sku,
-        category: input.category,
-        quantity: Math.max(0, input.quantity),
-        unit: input.unit,
-        reorderThreshold: Math.max(0, input.reorderThreshold),
-        unitCost: Math.max(0, input.unitCost),
-        lastRestockedAt: now,
-      };
-
-      const activity: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        businessId: selectedBusiness.id,
-        branchId: targetBranchId,
-        timestamp: now,
-        category: 'inventory',
-        title: `Ingredient added: ${newIngredient.name}`,
-        detail: `Initial stock ${formatQuantity(newIngredient.quantity, newIngredient.unit)}`,
-        actor: 'Aarav Sharma',
-      };
-
-      setSnapshot((prev) => ({
-        ...prev,
-        ingredients: [newIngredient, ...prev.ingredients],
-        activities: [activity, ...prev.activities],
-      }));
-
-      return newIngredient;
+    async (input: AddIngredientInput) => {
+      setMutationError(null);
+      const res = await repos.inventory.addIngredient(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        input,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
     },
-    [operationalBranch.id, selectedBusiness.id],
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
   );
 
   const adjustIngredientStock = useCallback(
-    (params: {
+    async (params: {
       ingredientId: string;
       type: StockAdjustmentType;
+      movementType?: StockMovementType;
       amount: number;
       reason: string;
     }) => {
-      const now = new Date().toISOString();
-      setSnapshot((prev) => {
-        const target = prev.ingredients.find((i) => i.id === params.ingredientId);
-        if (!target) return prev;
-
-        const cleanAmount = Math.max(0, params.amount);
-        let newQty = target.quantity;
-        if (params.type === 'add') newQty = target.quantity + cleanAmount;
-        if (params.type === 'deduct') newQty = Math.max(0, target.quantity - cleanAmount);
-        if (params.type === 'set') newQty = cleanAmount;
-
-        newQty = Math.round(newQty * 100) / 100;
-        const deltaQty = Math.round((newQty - target.quantity) * 100) / 100;
-
-        const adj: StockAdjustment = {
-          id: `adj-${Date.now()}`,
-          branchId: target.branchId,
-          ingredientId: target.id,
-          ingredientName: target.name,
-          type: params.type,
-          previousQty: target.quantity,
-          deltaQty,
-          newQty,
-          unit: target.unit,
-          reason: params.reason.trim() || 'Manual stock adjustment',
-          actor: 'Aarav Sharma',
-          timestamp: now,
-        };
-
-        const activity: ActivityEvent = {
-          id: `act-${Date.now()}`,
-          businessId: selectedBusiness.id,
-          branchId: target.branchId,
-          timestamp: now,
-          category: 'inventory',
-          title: `Stock adjusted: ${target.name}`,
-          detail: `${formatQuantity(target.quantity, target.unit)} → ${formatQuantity(newQty, target.unit)} (${adj.reason})`,
-          actor: 'Aarav Sharma',
-        };
-
-        return {
-          ...prev,
-          ingredients: prev.ingredients.map((i) =>
-            i.id === target.id
-              ? {
-                  ...i,
-                  quantity: newQty,
-                  lastRestockedAt:
-                    newQty > target.quantity ? now : i.lastRestockedAt,
-                }
-              : i,
-          ),
-          stockAdjustments: [adj, ...prev.stockAdjustments],
-          activities: [activity, ...prev.activities],
-        };
-      });
+      setMutationError(null);
+      const res = await repos.inventory.adjustStock(
+        selectedBusiness.id,
+        actorName,
+        params,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
     },
-    [selectedBusiness.id],
+    [actorName, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const upsertRecipe = useCallback(
+    async (input: RecipeUpsertInput) => {
+      setMutationError(null);
+      const res = await repos.inventory.upsertRecipe(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        input,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const deleteRecipe = useCallback(
+    async (recipeId: string) => {
+      setMutationError(null);
+      const res = await repos.inventory.deleteRecipe(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        recipeId,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
+  );
+
+  const setNegativeStockPolicy = useCallback(
+    async (allowNegativeStock: boolean) => {
+      setMutationError(null);
+      const res = await repos.inventory.updateBusinessStockPolicy(
+        selectedBusiness.id,
+        allowNegativeStock,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [refreshWorkspace, repos, selectedBusiness.id],
   );
 
   const placeDemoOrder = useCallback(
-    (input: PlaceOrderInput): Order => {
-      const now = new Date().toISOString();
-      const totals = computeCartTotals(input.items);
-
-      const numericIds = snapshot.orders
-        .map((o) => Number(o.orderNumber.replace(/\D/g, '')))
-        .filter((n) => Number.isFinite(n));
-      const nextNum = (numericIds.length ? Math.max(...numericIds) : 2048) + 1;
-      const orderNumber = `ORD-${nextNum}`;
-
-      const createdOrder: Order = {
-        id: `ord-${Date.now()}`,
-        orderNumber,
-        businessId: selectedBusiness.id,
-        branchId: operationalBranch.id,
-        createdAt: now,
-        orderType: input.orderType,
-        channelLabel: input.channelLabel,
-        tableOrRef: input.tableOrRef,
-        customerName: input.customerName || 'Walk-in Guest',
-        items: input.items.map((item, index) => ({
-          id: `oi-${Date.now()}-${index}`,
-          productId: item.productId,
-          productName: item.productName,
-          sku: item.sku,
-          station: item.station,
-          quantity: item.quantity,
-          unitPrice: item.basePrice,
-          taxRate: item.taxRate ?? getTaxRate('GST_5'),
-          variantName: item.variantName,
-          variantDelta: item.variantDelta,
-          addons: item.addons.map((a) => ({ name: a.name, price: a.price })),
-          specialInstructions: item.specialInstructions,
-        })),
-        subtotal: totals.subtotal,
-        taxAmount: totals.taxAmount,
-        discountAmount: 0,
-        totalAmount: totals.totalAmount,
-        paymentStatus: 'Paid',
-        kitchenStatus: 'New',
-      };
-
-      const activity: ActivityEvent = {
-        id: `act-${Date.now()}`,
-        businessId: selectedBusiness.id,
-        branchId: operationalBranch.id,
-        timestamp: now,
-        category: 'order',
-        title: `Demo POS order ${orderNumber} placed`,
-        detail: `${input.channelLabel} · ${totals.itemCount} item${totals.itemCount === 1 ? '' : 's'} · ₹${Math.round(totals.totalAmount)}`,
-        actor: 'POS Demo Terminal',
-      };
-
-      setSnapshot((prev) => ({
-        ...prev,
-        orders: [createdOrder, ...prev.orders],
-        activities: [activity, ...prev.activities],
-      }));
-
-      return createdOrder;
+    async (input: PlaceOrderInput) => {
+      setMutationError(null);
+      const res = await repos.orders.placeOrder(
+        selectedBusiness.id,
+        operationalBranch.id,
+        actorName,
+        input,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
     },
-    [operationalBranch.id, selectedBusiness.id, snapshot.orders],
+    [actorName, operationalBranch.id, refreshWorkspace, repos, selectedBusiness.id],
   );
 
   const updateOrderKitchenStatus = useCallback(
-    (orderId: string, status: KitchenStatus) => {
-      const now = new Date().toISOString();
-      setSnapshot((prev) => {
-        const existing = prev.orders.find((o) => o.id === orderId);
-        if (!existing || existing.kitchenStatus === status) return prev;
-
-        const nextPayment: PaymentStatus =
-          status === 'Cancelled' && existing.paymentStatus === 'Paid'
-            ? 'Refunded'
-            : existing.paymentStatus;
-
-        const activity: ActivityEvent = {
-          id: `act-${Date.now()}`,
-          businessId: existing.businessId,
-          branchId: existing.branchId,
-          timestamp: now,
-          category: 'kitchen',
-          title: `Order ${existing.orderNumber} moved to ${status}`,
-          detail: `${existing.channelLabel} · Previous status: ${existing.kitchenStatus}`,
-          actor: 'Kitchen / Ops Console',
-        };
-
-        return {
-          ...prev,
-          orders: prev.orders.map((o) =>
-            o.id === orderId
-              ? { ...o, kitchenStatus: status, paymentStatus: nextPayment }
-              : o,
-          ),
-          activities: [activity, ...prev.activities],
-        };
-      });
+    async (orderId: string, status: KitchenStatus, reason?: string) => {
+      setMutationError(null);
+      const res = await repos.orders.updateKitchenStatus(
+        orderId,
+        status,
+        actorName,
+        reason,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
     },
-    [],
+    [actorName, refreshWorkspace, repos],
+  );
+
+  const updateOrderItemKitchenStatus = useCallback(
+    async (orderId: string, orderItemId: string, status: KitchenStatus) => {
+      setMutationError(null);
+      const res = await repos.orders.updateOrderItemKitchenStatus(
+        orderId,
+        orderItemId,
+        status,
+        actorName,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos],
+  );
+
+  const cancelOrder = useCallback(
+    async (orderId: string, reason: string) => {
+      setMutationError(null);
+      const res = await repos.orders.cancelOrder(orderId, actorName, reason);
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos],
+  );
+
+  const refundOrder = useCallback(
+    async (orderId: string, amount: number, reason: string) => {
+      setMutationError(null);
+      const res = await repos.orders.refundOrder(actorName, {
+        orderId,
+        amount,
+        reason,
+      });
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos],
+  );
+
+  const settleOrderPayment = useCallback(
+    async (
+      orderId: string,
+      paymentMethod: PaymentMethod,
+      providerRef?: string,
+    ) => {
+      setMutationError(null);
+      const res = await repos.orders.settlePayment(
+        orderId,
+        paymentMethod,
+        actorName,
+        providerRef,
+      );
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
+    },
+    [actorName, refreshWorkspace, repos],
   );
 
   const updateOrderPaymentStatus = useCallback(
-    (orderId: string, status: PaymentStatus) => {
-      setSnapshot((prev) => ({
-        ...prev,
-        orders: prev.orders.map((o) =>
-          o.id === orderId ? { ...o, paymentStatus: status } : o,
-        ),
-      }));
+    async (orderId: string, status: PaymentStatus) => {
+      setMutationError(null);
+      const res = await repos.orders.updatePaymentStatus(orderId, status);
+      if (res.error) {
+        setMutationError(res.error.message);
+        return res;
+      }
+      await refreshWorkspace();
+      return res;
     },
-    [],
+    [refreshWorkspace, repos],
   );
 
   const markAllNotificationsRead = useCallback(() => {
-    setSnapshot((prev) => ({
+    setPrefs((prev) => ({
       ...prev,
       readNotificationIds: Array.from(
-        new Set([...prev.readNotificationIds, ...notifications.map((n) => n.id)]),
+        new Set([
+          ...prev.readNotificationIds,
+          ...notifications.map((n) => n.id),
+        ]),
       ),
     }));
   }, [notifications]);
 
   const resetDemoData = useCallback(() => {
+    if (authMode !== 'demo') return;
     const fresh = demoRepository.resetSnapshot();
-    setSnapshot(fresh);
-  }, []);
+    setPrefs({
+      selectedBusinessId: fresh.selectedBusinessId,
+      selectedBranchId: fresh.selectedBranchId,
+      sidebarCollapsed: fresh.sidebarCollapsed,
+      dateFilter: fresh.dateFilter,
+      readNotificationIds: fresh.readNotificationIds,
+    });
+    setProducts(fresh.products);
+    setIngredients(fresh.ingredients);
+    setStockAdjustments(fresh.stockAdjustments);
+    setStockMovements(fresh.stockMovements);
+    setRecipes(fresh.recipes);
+    setDemoBusinesses(fresh.businesses ?? demoRepository.getBusinesses());
+    setOrders(fresh.orders);
+    setActivities(fresh.activities);
+    setDataError(null);
+    setMutationError(null);
+  }, [authMode]);
 
   const value: FoodosContextValue = {
+    dataMode: authMode,
+    dataStatus,
+    dataError,
+    mutationError,
+    clearMutationError,
+    refreshWorkspace,
+    kdsConnectionState,
+    lastRealtimeSyncAt,
+    reconnectKdsRealtime,
     businesses,
     allBranches,
     businessBranches,
     selectedBusiness,
-    selectedBranchId: snapshot.selectedBranchId,
+    selectedBranchId: prefs.selectedBranchId,
     selectedBranch,
     activeBranchIds,
     operationalBranch,
-    dateFilter: snapshot.dateFilter,
-    sidebarCollapsed: snapshot.sidebarCollapsed,
-    products: snapshot.products,
+    dateFilter: prefs.dateFilter,
+    sidebarCollapsed: prefs.sidebarCollapsed,
+    products,
     businessProducts,
-    ingredients: snapshot.ingredients,
+    ingredients,
     scopedIngredients,
-    stockAdjustments: snapshot.stockAdjustments,
+    stockAdjustments,
     scopedStockAdjustments,
-    orders: snapshot.orders,
+    stockMovements,
+    scopedStockMovements,
+    recipes,
+    businessRecipes,
+    orders,
     scopedOrders,
-    activities: snapshot.activities,
+    activities,
     scopedActivities,
     notifications,
     unreadNotificationCount,
-    readNotificationIds: snapshot.readNotificationIds,
+    readNotificationIds: prefs.readNotificationIds,
     setSelectedBusinessId,
     setSelectedBranchId,
     setDateFilter,
@@ -682,14 +1000,23 @@ export function FoodosProvider({ children }: { children: ReactNode }) {
     toggleProductAvailability,
     addIngredient,
     adjustIngredientStock,
+    upsertRecipe,
+    deleteRecipe,
+    setNegativeStockPolicy,
     placeDemoOrder,
     updateOrderKitchenStatus,
+    updateOrderItemKitchenStatus,
+    cancelOrder,
+    refundOrder,
+    settleOrderPayment,
     updateOrderPaymentStatus,
     markAllNotificationsRead,
     resetDemoData,
   };
 
-  return <FoodosContext.Provider value={value}>{children}</FoodosContext.Provider>;
+  return (
+    <FoodosContext.Provider value={value}>{children}</FoodosContext.Provider>
+  );
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

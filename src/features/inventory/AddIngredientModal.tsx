@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useFoodos, type AddIngredientInput } from '../../state/FoodosContext';
+import { ingredientInputSchema } from '../../services/validation/schemas';
 import type { IngredientCategory, StockUnit } from '../../types/domain';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Button';
@@ -33,42 +34,40 @@ export function AddIngredientModal({
   const [reorderThreshold, setReorderThreshold] = useState('5');
   const [unitCost, setUnitCost] = useState('250');
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
-      setError('Ingredient name is required.');
-      return;
-    }
-    if (!sku.trim()) {
-      setError('Ingredient SKU is required.');
-      return;
-    }
+    setError(null);
     const qtyNum = Number(quantity);
     const threshNum = Number(reorderThreshold);
     const costNum = Number(unitCost);
 
-    if (!Number.isFinite(qtyNum) || qtyNum < 0) {
-      setError('Initial quantity must be 0 or greater.');
-      return;
-    }
-    if (!Number.isFinite(threshNum) || threshNum < 0) {
-      setError('Reorder threshold must be 0 or greater.');
-      return;
-    }
-
-    const input: AddIngredientInput = {
+    const candidate: AddIngredientInput = {
       name: name.trim(),
       sku: sku.trim().toUpperCase(),
       category,
       branchId,
-      quantity: qtyNum,
+      quantity: Number.isFinite(qtyNum) ? qtyNum : -1,
       unit,
-      reorderThreshold: threshNum,
+      reorderThreshold: Number.isFinite(threshNum) ? threshNum : -1,
       unitCost: Number.isFinite(costNum) && costNum >= 0 ? costNum : 0,
     };
 
-    addIngredient(input);
+    const parsed = ingredientInputSchema.safeParse(candidate);
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Invalid ingredient details.');
+      return;
+    }
+
+    setSubmitting(true);
+    const res = await addIngredient(parsed.data);
+    setSubmitting(false);
+
+    if (res.error) {
+      setError(res.error.message);
+      return;
+    }
     onClose();
   };
 
@@ -81,11 +80,16 @@ export function AddIngredientModal({
       maxWidthClass="max-w-lg"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button type="submit" form="add-ingredient-form" variant="primary">
-            Add Ingredient
+          <Button
+            type="submit"
+            form="add-ingredient-form"
+            variant="primary"
+            disabled={submitting}
+          >
+            {submitting ? 'Adding...' : 'Add Ingredient'}
           </Button>
         </>
       }

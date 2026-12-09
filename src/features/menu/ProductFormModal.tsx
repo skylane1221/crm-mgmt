@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { CreateProductInput } from '../../state/FoodosContext';
+import type { ServiceResult } from '../../services/repositories/interfaces/types';
+import { productInputSchema } from '../../services/validation/schemas';
 import type {
   KitchenStation,
   Product,
@@ -35,7 +37,7 @@ interface ProductFormModalProps {
   open: boolean;
   onClose: () => void;
   editingProduct: Product | null;
-  onSave: (input: CreateProductInput) => void;
+  onSave: (input: CreateProductInput) => Promise<ServiceResult<Product>>;
 }
 
 function getInitialFormState(product: Product | null): {
@@ -96,26 +98,19 @@ export function ProductFormModal({
 }: ProductFormModalProps) {
   const [form, setForm] = useState(() => getInitialFormState(editingProduct));
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     const trimmedName = form.name.trim();
     const trimmedSku = form.sku.trim();
     const parsedPrice = Number(form.price);
-    const parsedCost = form.costPrice ? Number(form.costPrice) : Math.round(parsedPrice * 0.34);
-
-    if (!trimmedName) {
-      setError('Product name is required.');
-      return;
-    }
-    if (!trimmedSku) {
-      setError('SKU is required.');
-      return;
-    }
-    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
-      setError('Price must be greater than ₹0.');
-      return;
-    }
+    const parsedCost = form.costPrice
+      ? Number(form.costPrice)
+      : Number.isFinite(parsedPrice)
+        ? Math.round(parsedPrice * 0.34)
+        : 0;
 
     const cleanVariants = form.variants
       .filter((v) => v.name.trim().length > 0)
@@ -133,13 +128,13 @@ export function ProductFormModal({
         price: Number.isFinite(Number(a.price)) ? Math.max(0, Number(a.price)) : 0,
       }));
 
-    onSave({
+    const candidate: CreateProductInput = {
       name: trimmedName,
       description: form.description.trim() || 'Freshly prepared to order.',
       category: form.category,
       sku: trimmedSku.toUpperCase(),
-      price: Math.round(parsedPrice * 100) / 100,
-      costPrice: Math.max(0, Math.round(parsedCost * 100) / 100),
+      price: Number.isFinite(parsedPrice) ? Math.round(parsedPrice * 100) / 100 : -1,
+      costPrice: Number.isFinite(parsedCost) ? Math.max(0, Math.round(parsedCost * 100) / 100) : 0,
       taxCategory: form.taxCategory,
       available: form.available,
       station: form.station,
@@ -147,7 +142,23 @@ export function ProductFormModal({
       imagePreset: form.imagePreset,
       variants: cleanVariants,
       addons: cleanAddons,
-    });
+    };
+
+    const parsed = productInputSchema.safeParse(candidate);
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Invalid product details.');
+      return;
+    }
+
+    setSubmitting(true);
+    const res = await onSave(parsed.data);
+    setSubmitting(false);
+
+    if (res.error) {
+      setError(res.error.message);
+      return;
+    }
+
     onClose();
   };
 
@@ -181,11 +192,20 @@ export function ProductFormModal({
       subtitle="Changes update the local demonstration catalog and POS menu immediately."
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button type="submit" form="product-editor-form" variant="primary">
-            {editingProduct ? 'Save Changes' : 'Create Product'}
+          <Button
+            type="submit"
+            form="product-editor-form"
+            variant="primary"
+            disabled={submitting}
+          >
+            {submitting
+              ? 'Saving...'
+              : editingProduct
+                ? 'Save Changes'
+                : 'Create Product'}
           </Button>
         </>
       }

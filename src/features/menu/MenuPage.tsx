@@ -10,7 +10,10 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { ProductThumbnail } from '../../components/ui/ProductThumbnail';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { PaginationBar } from '../../components/ui/PaginationBar';
 import { ProductFormModal } from './ProductFormModal';
+
+const PAGE_SIZE = 20;
 
 export function MenuPage() {
   const {
@@ -31,6 +34,7 @@ export function MenuPage() {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState<'all' | 'available' | 'unavailable'>('all');
+  const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
@@ -57,6 +61,15 @@ export function MenuPage() {
     });
   }, [businessProducts, categoryFilter, search, statusFilter]);
 
+  const safePage = Math.min(
+    page,
+    Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE)),
+  );
+  const pagedProducts = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredProducts.slice(start, start + PAGE_SIZE);
+  }, [filteredProducts, safePage]);
+
   const availableCount = businessProducts.filter((p) => p.available).length;
   const unavailableCount = businessProducts.length - availableCount;
 
@@ -72,10 +85,9 @@ export function MenuPage() {
 
   const handleSave = (input: CreateProductInput) => {
     if (editingProduct) {
-      updateProduct(editingProduct.id, input);
-    } else {
-      createProduct(input);
+      return updateProduct(editingProduct.id, input);
     }
+    return createProduct(input);
   };
 
   return (
@@ -161,6 +173,7 @@ export function MenuPage() {
             }
           />
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -177,7 +190,7 @@ export function MenuPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--color-border)]">
-                {filteredProducts.map((product) => (
+                {pagedProducts.map((product) => (
                   <tr
                     key={product.id}
                     className="hover:bg-[var(--color-surface-subtle)]"
@@ -270,6 +283,13 @@ export function MenuPage() {
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={safePage}
+            pageSize={PAGE_SIZE}
+            totalCount={filteredProducts.length}
+            onPageChange={setPage}
+          />
+          </>
         )}
       </Card>
 

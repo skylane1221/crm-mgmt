@@ -1,7 +1,6 @@
 import {
   Armchair,
   BarChart3,
-  BookOpen,
   CalendarClock,
   FileBarChart,
   FolderTree,
@@ -59,20 +58,6 @@ export const COMING_SOON_MODULES: Record<string, ComingSoonModuleConfig> = {
       'Aggregator category mapping (Swiggy/Zomato)',
     ],
     relatedActiveRoute: { label: 'Open Menu Management', to: '/menu' },
-  },
-  recipes: {
-    title: 'Recipes & Costing',
-    section: 'Catalog',
-    description:
-      'Bill-of-Materials (BOM) linking menu items and variants to raw ingredients for automated food-cost %, yield variance, and theoretical depletion.',
-    icon: BookOpen,
-    plannedScope: [
-      'Multi-level sub-recipe & prep batch BOM',
-      'Real-time ingredient cost rollups',
-      'Automated POS-to-inventory depletion',
-      'Target vs actual food cost variance',
-    ],
-    relatedActiveRoute: { label: 'View Ingredients', to: '/ingredients' },
   },
   modifiers: {
     title: 'Modifiers Library',

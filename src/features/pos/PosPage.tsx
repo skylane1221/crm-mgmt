@@ -4,9 +4,11 @@ import {
   ArrowLeft,
   CheckCircle2,
   ChefHat,
+  CreditCard,
   Menu,
   Minus,
   Plus,
+  Receipt,
   Search,
   ShoppingCart,
   SlidersHorizontal,
@@ -14,7 +16,14 @@ import {
 } from 'lucide-react';
 import { useFoodos } from '../../state/FoodosContext';
 import { useAuthorization } from '../../state/AuthorizationContext';
-import type { Order, OrderType, PosCartItem, Product } from '../../types/domain';
+import type {
+  DiscountType,
+  Order,
+  OrderType,
+  PaymentMethod,
+  PosCartItem,
+  Product,
+} from '../../types/domain';
 import {
   computeCartItemUnitTotal,
   computeCartTotals,
@@ -22,14 +31,23 @@ import {
   getTaxRate,
   TAX_CATEGORY_META,
 } from '../../utils/format';
-import { SidebarNav } from '../../layouts/SidebarNav';
+import { StandaloneNavDrawer } from '../../layouts/StandaloneNavDrawer';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { ProductThumbnail } from '../../components/ui/ProductThumbnail';
+import { ReceiptModal } from '../orders/ReceiptModal';
 import { PosItemModal } from './PosItemModal';
+
+const PAYMENT_OPTIONS: Array<{ value: PaymentMethod; label: string }> = [
+  { value: 'upi', label: 'UPI' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'card', label: 'Card' },
+  { value: 'demo', label: 'Demo' },
+];
 
 export function PosPage() {
   const {
+    dataMode,
     selectedBusiness,
     businessBranches,
     operationalBranch,
@@ -50,9 +68,21 @@ export function PosPage() {
   const [orderType, setOrderType] = useState<OrderType>('Dine-In');
   const [tableOrRef, setTableOrRef] = useState('Table T-05');
   const [customerName, setCustomerName] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    dataMode === 'supabase' ? 'upi' : 'demo',
+  );
+  const [paymentCollected, setPaymentCollected] = useState(true);
+  const [discountType, setDiscountType] = useState<DiscountType>('none');
+  const [discountInput, setDiscountInput] = useState('');
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    crypto.randomUUID(),
+  );
   const [cart, setCart] = useState<PosCartItem[]>([]);
   const [modalProduct, setModalProduct] = useState<Product | null>(null);
   const [lastPlacedOrder, setLastPlacedOrder] = useState<Order | null>(null);
+  const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
 
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -80,10 +110,30 @@ export function PosPage() {
     });
   }, [businessProducts, search, selectedCategory]);
 
-  const totals = useMemo(() => computeCartTotals(cart), [cart]);
+  const parsedDiscountValue = useMemo(() => {
+    const num = Number(discountInput);
+    if (!Number.isFinite(num) || num < 0) return 0;
+    if (discountType === 'percent') return Math.min(100, num);
+    return num;
+  }, [discountInput, discountType]);
+
+  const totals = useMemo(
+    () =>
+      computeCartTotals(cart, {
+        type: discountType,
+        value: parsedDiscountValue,
+      }),
+    [cart, discountType, parsedDiscountValue],
+  );
+
+  const rotateIdempotencyKey = () => {
+    setIdempotencyKey(crypto.randomUUID());
+  };
 
   const addItemToCart = (newItem: PosCartItem) => {
     setLastPlacedOrder(null);
+    setCheckoutError(null);
+    rotateIdempotencyKey();
     setCart((prev) => {
       const existingIdx = prev.findIndex((c) => c.cartKey === newItem.cartKey);
       if (existingIdx >= 0) {
@@ -140,6 +190,8 @@ export function PosPage() {
   };
 
   const updateCartQuantity = (cartKey: string, delta: number) => {
+    setCheckoutError(null);
+    rotateIdempotencyKey();
     setCart((prev) =>
       prev
         .map((item) =>
@@ -152,58 +204,61 @@ export function PosPage() {
   };
 
   const removeCartItem = (cartKey: string) => {
+    setCheckoutError(null);
+    rotateIdempotencyKey();
     setCart((prev) => prev.filter((item) => item.cartKey !== cartKey));
+  };
+
+  const clearCart = () => {
+    setCheckoutError(null);
+    setCart([]);
+    setDiscountType('none');
+    setDiscountInput('');
+    rotateIdempotencyKey();
   };
 
   const handleOrderTypeChange = (nextType: OrderType) => {
     setOrderType(nextType);
+    rotateIdempotencyKey();
     if (nextType === 'Dine-In') setTableOrRef('Table T-05');
     else if (nextType === 'Takeaway') setTableOrRef('Counter Takeaway');
     else setTableOrRef('Direct Delivery');
   };
 
-  const handlePlaceDemoOrder = () => {
-    if (cart.length === 0) return;
-    const created = placeDemoOrder({
+  const handlePlaceDemoOrder = async () => {
+    if (cart.length === 0 || placingOrder) return;
+    setCheckoutError(null);
+    setPlacingOrder(true);
+    const res = await placeDemoOrder({
       orderType,
       channelLabel: tableOrRef.trim() || orderType,
       tableOrRef: tableOrRef.trim() || undefined,
       customerName: customerName.trim() || 'Walk-in Guest',
+      idempotencyKey,
+      paymentMethod,
+      paymentCollected,
+      discountType,
+      discountValue: parsedDiscountValue,
       items: cart,
     });
-    setLastPlacedOrder(created);
+    setPlacingOrder(false);
+
+    if (res.error || !res.data) {
+      setCheckoutError(res.error?.message ?? 'Failed to place order.');
+      return;
+    }
+
+    setLastPlacedOrder(res.data);
     setCart([]);
     setCustomerName('');
+    setDiscountType('none');
+    setDiscountInput('');
+    rotateIdempotencyKey();
   };
 
   return (
     <div className="min-h-screen md:h-screen md:overflow-hidden flex flex-col bg-[var(--color-bg)] text-[var(--color-text)]">
-      {/* Mobile/All-Routes Navigation Drawer */}
-      <div className="lg:hidden">
-        <SidebarNav
-          collapsed={false}
-          onToggleCollapse={() => {}}
-          mobileOpen={navOpen}
-          onCloseMobile={() => setNavOpen(false)}
-        />
-      </div>
-      {navOpen && (
-        <div className="hidden lg:flex fixed inset-0 z-50">
-          <div
-            className="fixed inset-0 bg-[#202923]/40"
-            onClick={() => setNavOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 w-64 h-full bg-[var(--color-surface)]">
-            <SidebarNav
-              collapsed={false}
-              onToggleCollapse={() => {}}
-              mobileOpen={true}
-              onCloseMobile={() => setNavOpen(false)}
-            />
-          </aside>
-        </div>
-      )}
+      <StandaloneNavDrawer open={navOpen} onClose={() => setNavOpen(false)} />
 
       {/* POS Header Bar */}
       <header className="h-14 shrink-0 bg-[var(--color-surface)] border-b border-[var(--color-border)] px-3 sm:px-4 flex items-center justify-between gap-2">
@@ -460,7 +515,7 @@ export function PosPage() {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => setCart([])}
+                onClick={clearCart}
                 className="text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -481,6 +536,12 @@ export function PosPage() {
             />
           </div>
 
+          {checkoutError && (
+            <div className="m-3 rounded-[6px] border border-[var(--color-danger-border)] bg-[var(--color-danger-soft)] p-3 text-xs text-[var(--color-danger)]">
+              {checkoutError}
+            </div>
+          )}
+
           {/* Demo Confirmation Banner */}
           {lastPlacedOrder && (
             <div className="m-3 rounded-[6px] border border-[var(--color-success-border)] bg-[var(--color-success-soft)] p-3 text-xs space-y-2">
@@ -494,7 +555,15 @@ export function PosPage() {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2 pl-6">
+              <div className="flex flex-wrap items-center gap-3 pl-6">
+                <button
+                  type="button"
+                  onClick={() => setReceiptOrder(lastPlacedOrder)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--color-primary)] hover:underline cursor-pointer"
+                >
+                  <Receipt className="h-3 w-3" />
+                  View / Print Receipt
+                </button>
                 <Link
                   to="/kds"
                   className="text-[11px] font-semibold text-[var(--color-primary)] hover:underline"
@@ -599,8 +668,82 @@ export function PosPage() {
             )}
           </div>
 
-          {/* Totals & Demo Checkout Footer */}
+          {/* Totals & Checkout Footer */}
           <div className="border-t border-[var(--color-border)] bg-[var(--color-surface-subtle)] p-4 space-y-3">
+            {/* Payment Method & Settlement Timing */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-[var(--color-text-muted)]">
+                <span className="inline-flex items-center gap-1 font-medium">
+                  <CreditCard className="h-3 w-3" />
+                  Payment Method
+                </span>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={paymentCollected}
+                    onChange={(e) => {
+                      setPaymentCollected(e.target.checked);
+                      rotateIdempotencyKey();
+                    }}
+                    className="rounded border-[var(--color-border-strong)]"
+                  />
+                  <span>Collect now</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {PAYMENT_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod(opt.value);
+                      rotateIdempotencyKey();
+                    }}
+                    className={`h-7 rounded-[5px] text-[11px] font-medium border cursor-pointer transition-colors ${
+                      paymentMethod === opt.value
+                        ? 'bg-[var(--color-primary-soft)] border-[var(--color-primary)] text-[var(--color-primary)]'
+                        : 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-subtle)] hover:bg-[var(--color-surface-hover)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Discount Control */}
+            <div className="flex items-center gap-1.5">
+              <select
+                aria-label="Discount type"
+                value={discountType}
+                onChange={(e) => {
+                  setDiscountType(e.target.value as DiscountType);
+                  rotateIdempotencyKey();
+                }}
+                className="h-7.5 px-2 rounded-[5px] border border-[var(--color-border-strong)] bg-[var(--color-surface)] text-[11px]"
+              >
+                <option value="none">No Discount</option>
+                <option value="flat">Discount ₹ Flat</option>
+                <option value="percent">Discount %</option>
+              </select>
+              {discountType !== 'none' && (
+                <input
+                  type="number"
+                  min={0}
+                  max={discountType === 'percent' ? 100 : undefined}
+                  step="0.5"
+                  value={discountInput}
+                  onChange={(e) => {
+                    setDiscountInput(e.target.value);
+                    rotateIdempotencyKey();
+                  }}
+                  placeholder={discountType === 'percent' ? 'e.g. 10%' : 'e.g. 50'}
+                  aria-label="Discount value"
+                  className="flex-1 h-7.5 px-2.5 rounded-[5px] border border-[var(--color-border-strong)] bg-[var(--color-surface)] text-xs tabular-nums"
+                />
+              )}
+            </div>
+
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-[var(--color-text-subtle)]">
                 <span>Subtotal</span>
@@ -608,6 +751,14 @@ export function PosPage() {
                   {formatINR(totals.subtotal, true)}
                 </span>
               </div>
+              {totals.discountAmount > 0 && (
+                <div className="flex justify-between text-[var(--color-success)]">
+                  <span>Discount</span>
+                  <span className="tabular-nums font-medium">
+                    −{formatINR(totals.discountAmount, true)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between text-[var(--color-text-subtle)]">
                 <span>Tax (GST by item slab)</span>
                 <span className="tabular-nums font-medium">
@@ -625,11 +776,15 @@ export function PosPage() {
             <Button
               variant="primary"
               size="lg"
-              disabled={cart.length === 0}
-              onClick={handlePlaceDemoOrder}
+              disabled={cart.length === 0 || placingOrder}
+              onClick={() => void handlePlaceDemoOrder()}
               className="w-full"
             >
-              Place Demo Order · {formatINR(totals.totalAmount, true)}
+              {placingOrder
+                ? 'Submitting Order...'
+                : dataMode === 'supabase'
+                  ? `Place Order (${paymentMethod.toUpperCase()}) · ${formatINR(totals.totalAmount, true)}`
+                  : `Place Demo Order · ${formatINR(totals.totalAmount, true)}`}
             </Button>
           </div>
         </aside>
@@ -643,6 +798,16 @@ export function PosPage() {
           onAddToCart={addItemToCart}
         />
       )}
+
+      <ReceiptModal
+        order={receiptOrder}
+        businessName={selectedBusiness.name}
+        businessLegalName={selectedBusiness.legalName}
+        gstin={selectedBusiness.gstin}
+        branchLabel={`${operationalBranch.name} (${operationalBranch.code})`}
+        isDemoMode={dataMode === 'demo'}
+        onClose={() => setReceiptOrder(null)}
+      />
     </div>
   );
 }

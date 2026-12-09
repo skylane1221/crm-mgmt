@@ -3,20 +3,24 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   Boxes,
   CheckCircle2,
+  Download,
   PackageX,
   Plus,
+  ShieldAlert,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useFoodos } from '../../state/FoodosContext';
 import { useAuthorization } from '../../state/AuthorizationContext';
-import type { Ingredient } from '../../types/domain';
+import type { Ingredient, StockMovementType } from '../../types/domain';
 import {
   formatINR,
   formatQuantity,
   formatRelativeTime,
   getIngredientStatus,
+  MOVEMENT_TYPE_LABELS,
 } from '../../utils/format';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Card, CardHeader } from '../../components/ui/Card';
@@ -24,6 +28,13 @@ import { Button } from '../../components/ui/Button';
 import { StockStatusBadge } from '../../components/ui/Badge';
 import { AddIngredientModal } from './AddIngredientModal';
 import { AdjustStockModal } from './AdjustStockModal';
+import { StockMovementBadge } from './StockMovementBadge';
+
+function escapeCsvCell(value: string | number): string {
+  const raw = String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 export function StockOverviewPage() {
   const {
@@ -31,17 +42,27 @@ export function StockOverviewPage() {
     selectedBranch,
     allBranches,
     scopedIngredients,
-    scopedStockAdjustments,
+    scopedStockMovements,
+    businessRecipes,
+    setNegativeStockPolicy,
   } = useFoodos();
   const { hasPermission } = useAuthorization();
+  const branchScope = selectedBranch?.id ?? null;
   const canAdjustStock = hasPermission(
     selectedBusiness.id,
-    selectedBranch?.id ?? null,
+    branchScope,
     'inventory.adjust',
+  );
+  const canManageBusiness = hasPermission(
+    selectedBusiness.id,
+    branchScope,
+    'business.manage',
   );
 
   const [addOpen, setAddOpen] = useState(false);
   const [adjustTarget, setAdjustTarget] = useState<Ingredient | null>(null);
+  const [ledgerFilter, setLedgerFilter] = useState<'All' | StockMovementType>('All');
+  const [togglingPolicy, setTogglingPolicy] = useState(false);
 
   const branchNameMap = useMemo(
     () => new Map(allBranches.map((b) => [b.id, `${b.name} (${b.code})`])),
@@ -100,19 +121,81 @@ export function StockOverviewPage() {
     [scopedIngredients],
   );
 
+  const wasteMovements = useMemo(
+    () => scopedStockMovements.filter((m) => m.movementType === 'waste'),
+    [scopedStockMovements],
+  );
+
+  const filteredMovements = useMemo(
+    () =>
+      ledgerFilter === 'All'
+        ? scopedStockMovements
+        : scopedStockMovements.filter((m) => m.movementType === ledgerFilter),
+    [ledgerFilter, scopedStockMovements],
+  );
+
+  const exportValuationCsv = () => {
+    const header = [
+      'SKU',
+      'Ingredient',
+      'Category',
+      'Outlet',
+      'On Hand',
+      'Unit',
+      'Reorder Threshold',
+      'Unit Cost (INR)',
+      'Valuation (INR)',
+      'Status',
+    ];
+    const rows = scopedIngredients.map((ing) => {
+      const br = branchNameMap.get(ing.branchId) ?? ing.branchId;
+      const val = Math.round(ing.quantity * ing.unitCost * 100) / 100;
+      return [
+        escapeCsvCell(ing.sku),
+        escapeCsvCell(ing.name),
+        escapeCsvCell(ing.category),
+        escapeCsvCell(br),
+        ing.quantity,
+        escapeCsvCell(ing.unit),
+        ing.reorderThreshold,
+        ing.unitCost,
+        val,
+        escapeCsvCell(getIngredientStatus(ing)),
+      ].join(',');
+    });
+    const csv = [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `foodos-inventory-valuation-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Stock Overview"
+        title="Stock Overview & Valuation"
         subtitle={`${selectedBusiness.name} · ${
           selectedBranch ? `${selectedBranch.name} (${selectedBranch.code})` : 'All Branches'
         }`}
-        demoBadgeLabel="Demonstration Data · Live Branch Stock"
+        demoBadgeLabel={`${scopedStockMovements.length} Ledger Entries · ${businessRecipes.length} BOM Recipes`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={exportValuationCsv}>
+              <Download className="h-3.5 w-3.5" />
+              Export Valuation CSV
+            </Button>
+            <Link to="/recipes">
+              <Button variant="secondary" size="sm">
+                <BookOpen className="h-3.5 w-3.5" />
+                Recipes & Costing
+              </Button>
+            </Link>
             <Link to="/ingredients">
               <Button variant="secondary" size="sm">
-                Full Ingredient Table
+                Ingredients & Ledger
                 <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </Link>
@@ -129,6 +212,48 @@ export function StockOverviewPage() {
           </div>
         }
       />
+
+      {/* Stock Policy & Waste Audit Strip */}
+      <Card className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--color-text)]">
+            <ShieldAlert className="h-4 w-4 text-[var(--color-primary)]" />
+            Negative Stock Policy:{' '}
+            <strong
+              className={
+                selectedBusiness.negativeStockAllowed
+                  ? 'text-[var(--color-warning-text)]'
+                  : 'text-[var(--color-success)]'
+              }
+            >
+              {selectedBusiness.negativeStockAllowed
+                ? 'Permitted (Overdraft Allowed)'
+                : 'Strict (Negative Deductions Blocked)'}
+            </strong>
+          </span>
+          <span className="text-[var(--color-text-muted)]">
+            Waste events recorded: <strong className="text-[var(--color-text)] tabular-nums">{wasteMovements.length}</strong>
+          </span>
+        </div>
+
+        {canManageBusiness && (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={togglingPolicy}
+            onClick={() => {
+              setTogglingPolicy(true);
+              void setNegativeStockPolicy(!selectedBusiness.negativeStockAllowed).finally(() =>
+                setTogglingPolicy(false),
+              );
+            }}
+          >
+            {selectedBusiness.negativeStockAllowed
+              ? 'Enforce Strict Stock'
+              : 'Allow Negative Stock'}
+          </Button>
+        )}
+      </Card>
 
       {/* Inventory Health KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -306,15 +431,32 @@ export function StockOverviewPage() {
         </Card>
       </div>
 
-      {/* Recent Adjustments Log */}
+      {/* Stock Movement Ledger */}
       <Card className="overflow-hidden">
         <CardHeader
-          title="Recent Stock Adjustments"
-          subtitle="Audit history of restocks, deductions & physical counts"
+          title="Stock Movement Ledger"
+          subtitle="Immutable audit trail of receipts, POS recipe deductions, waste & physical counts"
+          action={
+            <select
+              aria-label="Filter ledger by movement type"
+              value={ledgerFilter}
+              onChange={(e) =>
+                setLedgerFilter(e.target.value as 'All' | StockMovementType)
+              }
+              className="h-8 px-2.5 rounded-[5px] border border-[var(--color-border-strong)] bg-[var(--color-surface)] text-xs font-medium"
+            >
+              <option value="All">All Movements ({scopedStockMovements.length})</option>
+              {(Object.keys(MOVEMENT_TYPE_LABELS) as StockMovementType[]).map((key) => (
+                <option key={key} value={key}>
+                  {MOVEMENT_TYPE_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          }
         />
-        {scopedStockAdjustments.length === 0 ? (
+        {filteredMovements.length === 0 ? (
           <div className="p-6 text-center text-xs text-[var(--color-text-muted)]">
-            No manual stock adjustments recorded yet.
+            No stock movements recorded for the selected filter.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -323,39 +465,49 @@ export function StockOverviewPage() {
                 <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-muted)]">
                   <th className="py-2.5 px-4 font-medium">Time</th>
                   <th className="py-2.5 px-3 font-medium">Ingredient</th>
-                  <th className="py-2.5 px-3 font-medium">Change</th>
-                  <th className="py-2.5 px-3 font-medium">New Balance</th>
-                  <th className="py-2.5 px-3 font-medium">Reason</th>
+                  <th className="py-2.5 px-3 font-medium">Type</th>
+                  <th className="py-2.5 px-3 font-medium">Delta</th>
+                  <th className="py-2.5 px-3 font-medium">Balance After</th>
+                  <th className="py-2.5 px-3 font-medium">Notes / Ref</th>
                   <th className="py-2.5 px-4 font-medium">Actor</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--color-border)]">
-                {scopedStockAdjustments.slice(0, 8).map((adj) => (
-                  <tr key={adj.id}>
+                {filteredMovements.slice(0, 12).map((mov) => (
+                  <tr key={mov.id} className="hover:bg-[var(--color-surface-subtle)]">
                     <td className="py-2.5 px-4 text-[var(--color-text-muted)] whitespace-nowrap">
-                      {formatRelativeTime(adj.timestamp)}
+                      {formatRelativeTime(mov.timestamp)}
                     </td>
-                    <td className="py-2.5 px-3 font-medium text-[var(--color-text)]">
-                      {adj.ingredientName}
+                    <td className="py-2.5 px-3">
+                      <div className="font-medium text-[var(--color-text)]">
+                        {mov.ingredientName}
+                      </div>
+                      <div className="text-[11px] font-mono text-[var(--color-text-muted)]">
+                        {mov.sku}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <StockMovementBadge type={mov.movementType} />
                     </td>
                     <td
                       className={`py-2.5 px-3 font-semibold tabular-nums whitespace-nowrap ${
-                        adj.deltaQty >= 0
+                        mov.quantityDelta >= 0
                           ? 'text-[var(--color-success)]'
                           : 'text-[var(--color-danger)]'
                       }`}
                     >
-                      {adj.deltaQty >= 0 ? '+' : ''}
-                      {formatQuantity(adj.deltaQty, adj.unit)}
+                      {mov.quantityDelta >= 0 ? '+' : ''}
+                      {formatQuantity(mov.quantityDelta, mov.unit)}
                     </td>
                     <td className="py-2.5 px-3 tabular-nums text-[var(--color-text)] whitespace-nowrap">
-                      {formatQuantity(adj.newQty, adj.unit)}
+                      {formatQuantity(mov.balanceAfter, mov.unit)}
                     </td>
-                    <td className="py-2.5 px-3 text-[var(--color-text-subtle)]">
-                      {adj.reason}
+                    <td className="py-2.5 px-3 text-[var(--color-text-subtle)] max-w-[260px] truncate">
+                      {mov.referenceId ? `[${mov.referenceId}] ` : ''}
+                      {mov.notes || 'Recorded movement'}
                     </td>
                     <td className="py-2.5 px-4 text-[var(--color-text-muted)] whitespace-nowrap">
-                      {adj.actor}
+                      {mov.actor}
                     </td>
                   </tr>
                 ))}

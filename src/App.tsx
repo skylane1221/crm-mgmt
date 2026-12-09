@@ -15,6 +15,7 @@ import { DashboardPage } from './features/dashboard/DashboardPage';
 import { MenuPage } from './features/menu/MenuPage';
 import { StockOverviewPage } from './features/inventory/StockOverviewPage';
 import { IngredientsPage } from './features/inventory/IngredientsPage';
+import { RecipesPage } from './features/inventory/RecipesPage';
 import { OrdersPage } from './features/orders/OrdersPage';
 import { PosPage } from './features/pos/PosPage';
 import { KdsPage } from './features/kds/KdsPage';
@@ -148,6 +149,18 @@ export function App() {
                     <AppShell>
                       <RequirePermission permission="inventory.read">
                         <IngredientsPage />
+                      </RequirePermission>
+                    </AppShell>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/recipes"
+                element={
+                  <ProtectedRoute>
+                    <AppShell>
+                      <RequirePermission permission="inventory.read">
+                        <RecipesPage />
                       </RequirePermission>
                     </AppShell>
                   </ProtectedRoute>

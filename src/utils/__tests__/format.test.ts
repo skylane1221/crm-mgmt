@@ -50,6 +50,7 @@ describe('format & financial calculations', () => {
     // tax = 305 * 0.05 (15.25) + 390 * 0.12 (46.80) = 62.05
     expect(totals).toEqual({
       subtotal: 695,
+      discountAmount: 0,
       taxAmount: 62.05,
       totalAmount: 757.05,
       itemCount: 3,

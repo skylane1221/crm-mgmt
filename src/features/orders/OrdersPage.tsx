@@ -17,7 +17,11 @@ import {
   PaymentStatusBadge,
 } from '../../components/ui/Badge';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { PaginationBar } from '../../components/ui/PaginationBar';
 import { OrderDetailDrawer } from './OrderDetailDrawer';
+import { ReceiptModal } from './ReceiptModal';
+
+const PAGE_SIZE = 20;
 
 const STATUS_TABS: ('All' | KitchenStatus)[] = [
   'All',
@@ -46,12 +50,15 @@ function getNextStatusAction(status: KitchenStatus): {
 
 export function OrdersPage() {
   const {
+    dataMode,
     selectedBusiness,
     selectedBranch,
     allBranches,
     scopedOrders,
     updateOrderKitchenStatus,
-    updateOrderPaymentStatus,
+    cancelOrder,
+    refundOrder,
+    settleOrderPayment,
   } = useFoodos();
   const { hasPermission } = useAuthorization();
 
@@ -71,11 +78,18 @@ export function OrdersPage() {
     branchScope,
     'orders.refund',
   );
+  const canOperatePos = hasPermission(
+    selectedBusiness.id,
+    branchScope,
+    'pos.operate',
+  );
 
   const [statusFilter, setStatusFilter] = useState<'All' | KitchenStatus>('All');
   const [typeFilter, setTypeFilter] = useState<'All' | OrderType>('All');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
 
   const branchMap = useMemo(
     () => new Map(allBranches.map((b) => [b.id, `${b.name} (${b.code})`])),
@@ -115,6 +129,15 @@ export function OrdersPage() {
       );
     });
   }, [scopedOrders, search, statusFilter, typeFilter]);
+
+  const safePage = Math.min(
+    page,
+    Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE)),
+  );
+  const pagedOrders = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredOrders.slice(start, start + PAGE_SIZE);
+  }, [filteredOrders, safePage]);
 
   const selectedOrder: Order | null = useMemo(
     () => scopedOrders.find((o) => o.id === selectedOrderId) ?? null,
@@ -214,6 +237,7 @@ export function OrdersPage() {
             }
           />
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -229,7 +253,7 @@ export function OrdersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--color-border)]">
-                {filteredOrders.map((ord) => {
+                {pagedOrders.map((ord) => {
                   const nextAction = getNextStatusAction(ord.kitchenStatus);
                   return (
                     <tr
@@ -327,10 +351,18 @@ export function OrdersPage() {
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={safePage}
+            pageSize={PAGE_SIZE}
+            totalCount={filteredOrders.length}
+            onPageChange={setPage}
+          />
+          </>
         )}
       </Card>
 
       <OrderDetailDrawer
+        key={selectedOrder?.id ?? 'none'}
         order={selectedOrder}
         branchLabel={
           selectedOrder
@@ -340,9 +372,33 @@ export function OrdersPage() {
         canUpdateKitchen={canUpdateKitchen}
         canCancelOrder={canCancelOrder}
         canRefundOrder={canRefundOrder}
+        canSettlePayment={canOperatePos || canRefundOrder}
         onClose={() => setSelectedOrderId(null)}
         onUpdateKitchenStatus={updateOrderKitchenStatus}
-        onUpdatePaymentStatus={updateOrderPaymentStatus}
+        onCancelOrder={async (orderId, reason) => {
+          await cancelOrder(orderId, reason);
+        }}
+        onRefundOrder={async (orderId, amount, reason) => {
+          await refundOrder(orderId, amount, reason);
+        }}
+        onSettlePayment={async (orderId, method) => {
+          await settleOrderPayment(orderId, method);
+        }}
+        onViewReceipt={(order) => setReceiptOrder(order)}
+      />
+
+      <ReceiptModal
+        order={receiptOrder}
+        businessName={selectedBusiness.name}
+        businessLegalName={selectedBusiness.legalName}
+        gstin={selectedBusiness.gstin}
+        branchLabel={
+          receiptOrder
+            ? branchMap.get(receiptOrder.branchId) ?? receiptOrder.branchId
+            : ''
+        }
+        isDemoMode={dataMode === 'demo'}
+        onClose={() => setReceiptOrder(null)}
       />
     </div>
   );

@@ -1,8 +1,12 @@
 import type {
+  DiscountType,
   Ingredient,
   OrderItem,
   PosCartItem,
+  Recipe,
+  StockMovementType,
   StockStatus,
+  StockUnit,
   TaxCategory,
 } from '../types/domain';
 
@@ -119,32 +123,53 @@ export function computeCartItemUnitTotal(item: Pick<PosCartItem, 'basePrice' | '
   return item.basePrice + item.variantDelta + addonsTotal;
 }
 
-export function computeCartTotals(items: PosCartItem[]): {
+export function computeCartTotals(
+  items: PosCartItem[],
+  discount?: { type: DiscountType; value: number },
+): {
   subtotal: number;
+  discountAmount: number;
   taxAmount: number;
   totalAmount: number;
   itemCount: number;
 } {
   let subtotal = 0;
-  let taxAmount = 0;
   let itemCount = 0;
 
-  for (const item of items) {
+  const lineSubtotals = items.map((item) => {
     const unitTotal = computeCartItemUnitTotal(item);
-    const lineSubtotal = unitTotal * item.quantity;
-    subtotal += lineSubtotal;
-    taxAmount += lineSubtotal * item.taxRate;
+    const lineSubtotal = Math.round(unitTotal * item.quantity * 100) / 100;
+    subtotal = Math.round((subtotal + lineSubtotal) * 100) / 100;
     itemCount += item.quantity;
+    return { lineSubtotal, taxRate: item.taxRate };
+  });
+
+  const rawDiscountVal = Math.max(0, discount?.value ?? 0);
+  let discountAmount = 0;
+  if (discount?.type === 'flat') {
+    discountAmount = Math.round(Math.min(subtotal, rawDiscountVal) * 100) / 100;
+  } else if (discount?.type === 'percent') {
+    discountAmount =
+      Math.round((subtotal * Math.min(100, rawDiscountVal) / 100) * 100) / 100;
   }
 
-  const roundedSubtotal = Math.round(subtotal * 100) / 100;
-  const roundedTax = Math.round(taxAmount * 100) / 100;
-  const roundedTotal = Math.round((roundedSubtotal + roundedTax) * 100) / 100;
+  const taxableRatio =
+    subtotal > 0 ? Math.max(0, (subtotal - discountAmount) / subtotal) : 1;
+
+  let taxAmount = 0;
+  for (const line of lineSubtotals) {
+    const itemTax = Math.round(line.lineSubtotal * taxableRatio * line.taxRate * 100) / 100;
+    taxAmount = Math.round((taxAmount + itemTax) * 100) / 100;
+  }
+
+  const totalAmount =
+    Math.round((Math.max(0, subtotal - discountAmount) + taxAmount) * 100) / 100;
 
   return {
-    subtotal: roundedSubtotal,
-    taxAmount: roundedTax,
-    totalAmount: roundedTotal,
+    subtotal,
+    discountAmount,
+    taxAmount,
+    totalAmount,
     itemCount,
   };
 }
@@ -165,4 +190,74 @@ export function shiftLocalDate(daysOffset: number, baseDate = new Date()): strin
   const d = new Date(baseDate);
   d.setDate(d.getDate() + daysOffset);
   return toLocalISODate(d);
+}
+
+export const MOVEMENT_TYPE_LABELS: Record<StockMovementType, string> = {
+  purchase_received: 'Purchase Received',
+  sale_consumption: 'Sale Consumption',
+  manual_adjustment: 'Manual Adjustment',
+  waste: 'Waste / Spoilage',
+  transfer: 'Branch Transfer',
+  return: 'Supplier Return',
+  stock_correction: 'Stock Correction',
+};
+
+export function areStockUnitsCompatible(from: StockUnit, to: StockUnit): boolean {
+  if (from === to) return true;
+  if ((from === 'g' && to === 'kg') || (from === 'kg' && to === 'g')) return true;
+  if ((from === 'ml' && to === 'L') || (from === 'L' && to === 'ml')) return true;
+  return false;
+}
+
+export function convertStockUnit(
+  qty: number,
+  from: StockUnit,
+  to: StockUnit,
+): number {
+  if (!Number.isFinite(qty)) return 0;
+  if (from === to) return qty;
+  if (from === 'g' && to === 'kg') return qty / 1000;
+  if (from === 'kg' && to === 'g') return qty * 1000;
+  if (from === 'ml' && to === 'L') return qty / 1000;
+  if (from === 'L' && to === 'ml') return qty * 1000;
+  throw new Error(`Incompatible stock units: cannot convert ${from} to ${to}.`);
+}
+
+export function calculateRecipeCost(
+  recipe: Pick<Recipe, 'yieldQty' | 'items'>,
+  ingredients: Ingredient[],
+): {
+  totalBatchCost: number;
+  costPerUnit: number;
+  missingIngredients: number;
+} {
+  let totalBatchCost = 0;
+  let missingIngredients = 0;
+
+  for (const item of recipe.items) {
+    const matched = ingredients.find(
+      (i) =>
+        i.ingredientId === item.ingredientId ||
+        i.id === item.ingredientId ||
+        i.sku === item.ingredientSku,
+    );
+    if (!matched || !areStockUnitsCompatible(item.unit, matched.unit)) {
+      missingIngredients += 1;
+      continue;
+    }
+
+    const effectiveQty = item.quantity * (1 + Math.max(0, item.wastagePct) / 100);
+    const inStockUnits = convertStockUnit(effectiveQty, item.unit, matched.unit);
+    totalBatchCost += inStockUnits * matched.unitCost;
+  }
+
+  const roundedBatch = Math.round(totalBatchCost * 100) / 100;
+  const safeYield = recipe.yieldQty > 0 ? recipe.yieldQty : 1;
+  const costPerUnit = Math.round((roundedBatch / safeYield) * 100) / 100;
+
+  return {
+    totalBatchCost: roundedBatch,
+    costPerUnit,
+    missingIngredients,
+  };
 }

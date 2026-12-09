@@ -1,9 +1,11 @@
 # FOODOS — Realtime Architecture (KDS, POS & Stock Alerts)
 
-## 1. Current State vs Target State
+## 1. Current Architecture (`Phase 6 Implemented`)
 
-- **Current**: [`src/features/kds/KdsPage.tsx`](../../src/features/kds/KdsPage.tsx) reflects POS orders created in the same browser tab via React Context (`FoodosContext`) and updates elapsed timers via a 1-second `setInterval`.
-- **Target (Phase 6)**: Cross-device, multi-terminal synchronization powered by **Supabase Realtime (`postgres_changes`)** over authenticated JWT channels.
+- [`src/services/realtime/kdsRealtimeService.ts`](../../src/services/realtime/kdsRealtimeService.ts) + [`src/state/FoodosContext.tsx`](../../src/state/FoodosContext.tsx) manage branch-scoped live synchronization across both operating modes:
+  - **Supabase mode**: subscribes via `postgres_changes` (`INSERT`, `UPDATE`, `DELETE`) on `public.orders`, `public.order_items`, and `public.product_availability` (enabled in [`supabase/migrations/20261209001000_realtime_kds_publication.sql`](../../supabase/migrations/20261209001000_realtime_kds_publication.sql)), gated by PostgreSQL RLS and `branch_id=eq.${branchId}` channel filters.
+  - **Demo mode**: pushes snapshots across open browser tabs via `BroadcastChannel('foodos_demo_realtime')` + `window` `storage` events with per-tab echo suppression so `/pos` checkouts appear on `/kds` without manual reload.
+- [`src/features/kds/KdsPage.tsx`](../../src/features/kds/KdsPage.tsx) renders live sync state (`Live Realtime`, `Multi-Tab Sync (Demo)`, `Reconnecting...`, `Offline`), manual catch-up `Sync`, urgency counters (`>=10m`, `>=18m`), `JUST IN` arrival badges, independent per-item kitchen status toggles (`transition_order_item_kitchen_status`), and a `Completed / Cancelled` history tab with ticket recall.
 
 ## 2. Channel Topology
 
